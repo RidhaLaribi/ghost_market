@@ -7,6 +7,7 @@ import {
   getGridColumnsClass,
   getHeadingFontFamily,
   getRadiusValue,
+  getReadableAccent,
   ThemePalette,
 } from '../utils/themeTokens';
 import { ResilientImage } from './ResilientImage';
@@ -17,6 +18,7 @@ interface StorefrontViewProps {
   palette: ThemePalette;
   onSelectProduct: (product: Product) => void;
   onQuickAdd: (product: Product) => void;
+  onOpenAdmin?: () => void;
   inspectorMode?: boolean;
   selectedSectionId?: string | null;
   onInspectSection?: (sectionId: string) => void;
@@ -28,6 +30,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   palette,
   onSelectProduct,
   onQuickAdd,
+  onOpenAdmin,
   inspectorMode = false,
   selectedSectionId = null,
   onInspectSection,
@@ -40,6 +43,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   const radius = getRadiusValue(config.borderRadius);
   const aspectClass = getAspectClass(config.cardAspect);
   const gridClass = getGridColumnsClass(config.gridColumns);
+  const readableAccent = getReadableAccent(config.accentColor, palette.isDark);
 
   const categories = useMemo(() => {
     const unique = Array.from(new Set(products.map((p) => p.category).filter(Boolean)));
@@ -395,7 +399,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                             {product.badge && (
                               <>
                                 <span aria-hidden="true">·</span>
-                                <span style={{ color: config.accentColor }}>{product.badge}</span>
+                                <span style={{ color: readableAccent }}>{product.badge}</span>
                               </>
                             )}
                           </div>
@@ -407,7 +411,9 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                                 className="w-3 h-3 rounded-full border"
                                 style={{
                                   backgroundColor: color.hex,
-                                  borderColor: palette.border,
+                                  borderColor: palette.isDark
+                                    ? 'rgba(255, 255, 255, 0.28)'
+                                    : 'rgba(20, 20, 19, 0.16)',
                                 }}
                               />
                             ))}
@@ -651,7 +657,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
               >
                 <div
                   className="text-xs font-mono tabular-nums"
-                  style={{ color: config.accentColor }}
+                  style={{ color: readableAccent }}
                 >
                   0{idx + 1}.
                 </div>
@@ -690,9 +696,24 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
             </p>
             <p>{config.footerNote}</p>
           </div>
-          <p className="tabular-nums">
-            © {new Date().getFullYear()} {config.brandName}
-          </p>
+          <div className="flex items-center gap-4">
+            <p className="tabular-nums">
+              © {new Date().getFullYear()} {config.brandName}
+            </p>
+            {!inspectorMode && onOpenAdmin && (
+              <a
+                href="/admin"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onOpenAdmin();
+                }}
+                className="hover:underline underline-offset-4 cursor-pointer"
+                style={{ color: palette.muted }}
+              >
+                Admin
+              </a>
+            )}
+          </div>
         </div>
       </footer>
     </main>

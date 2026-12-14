@@ -1,12 +1,19 @@
 import React, { useState } from 'react';
-import { Menu, ShoppingBag, X } from 'lucide-react';
+import { Menu, Moon, ShoppingBag, Sun, X } from 'lucide-react';
 import { StoreConfig } from '../types/store';
-import { getHeadingFontFamily, getRadiusValue, ThemePalette } from '../utils/themeTokens';
+import {
+  getHeadingFontFamily,
+  getRadiusValue,
+  getReadableAccent,
+  ThemePalette,
+} from '../utils/themeTokens';
 
 interface StoreHeaderProps {
   config: StoreConfig;
   palette: ThemePalette;
   cartCount: number;
+  isAdmin: boolean;
+  onToggleTheme: () => void;
   onOpenCart: () => void;
   onOpenTrackOrder: () => void;
   onOpenAdmin: () => void;
@@ -17,6 +24,8 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
   config,
   palette,
   cartCount,
+  isAdmin,
+  onToggleTheme,
   onOpenCart,
   onOpenTrackOrder,
   onOpenAdmin,
@@ -26,14 +35,16 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const radius = getRadiusValue(config.borderRadius);
   const headingFont = getHeadingFontFamily(config.headingFont);
+  const readableAccent = getReadableAccent(config.accentColor, palette.isDark);
 
   return (
     <>
       {config.promoEnabled && config.promoText.trim() && !promoDismissed && (
         <div
-          className="w-full px-4 py-2 text-xs font-medium flex items-center justify-center relative"
+          className="w-full px-4 py-2 text-xs font-medium flex items-center justify-center relative border-b"
           style={{
-            backgroundColor: palette.isDark ? '#1F2125' : '#141413',
+            backgroundColor: palette.isDark ? '#16181C' : '#141413',
+            borderColor: palette.isDark ? palette.border : 'transparent',
             color: '#F7F7F5',
           }}
         >
@@ -53,7 +64,7 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
         className="sticky top-0 z-30 border-b backdrop-blur-md transition-colors"
         style={{
           backgroundColor: palette.isDark
-            ? 'rgba(19, 20, 22, 0.92)'
+            ? 'rgba(14, 15, 17, 0.90)'
             : 'rgba(255, 255, 255, 0.92)',
           borderColor: palette.border,
           color: palette.text,
@@ -112,18 +123,40 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
             >
               Track Order
             </button>
-            <button
-              type="button"
-              onClick={onOpenAdmin}
-              className="whitespace-nowrap shrink-0 hover:underline underline-offset-4 transition-opacity cursor-pointer"
-              style={{ color: palette.muted }}
-            >
-              Admin Studio
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className="whitespace-nowrap shrink-0 hover:underline underline-offset-4 transition-opacity cursor-pointer"
+                style={{ color: readableAccent }}
+              >
+                Admin Studio
+              </button>
+            )}
           </nav>
 
-          {/* Zone 3: 1 primary action */}
-          <div className="flex items-center shrink-0">
+          {/* Zone 3: Theme Toggle + Primary Bag Action */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={palette.isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={palette.isDark ? 'Light mode' : 'Dark mode'}
+              className="p-2 border transition-opacity hover:opacity-80 cursor-pointer shrink-0"
+              style={{
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+                color: palette.text,
+                borderRadius: radius,
+              }}
+            >
+              {palette.isDark ? (
+                <Sun className="w-4 h-4" />
+              ) : (
+                <Moon className="w-4 h-4" />
+              )}
+            </button>
+
             <button
               type="button"
               onClick={onOpenCart}
@@ -181,17 +214,19 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
             >
               Track Order
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onOpenAdmin();
-              }}
-              className="text-left py-2"
-              style={{ color: palette.muted }}
-            >
-              Admin Studio
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenAdmin();
+                }}
+                className="text-left py-2 font-semibold"
+                style={{ color: readableAccent }}
+              >
+                Admin Studio
+              </button>
+            )}
           </nav>
         )}
       </header>

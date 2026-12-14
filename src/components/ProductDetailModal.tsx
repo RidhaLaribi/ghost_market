@@ -193,7 +193,11 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                       className="w-8 h-8 rounded-full border-2 flex items-center justify-center cursor-pointer transition-transform hover:scale-105"
                       style={{
                         backgroundColor: c.hex,
-                        borderColor: selected ? config.accentColor : palette.border,
+                        borderColor: selected
+                          ? config.accentColor
+                          : palette.isDark
+                            ? 'rgba(255, 255, 255, 0.28)'
+                            : palette.border,
                       }}
                     />
                   );

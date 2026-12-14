@@ -1,19 +1,20 @@
+import { ALGERIA_WILAYAS, getWilayaByCode } from '../data/algeriaLocations';
 import {
   CartItem,
+  DeliveryType,
   Order,
   OrderStatus,
-  PaymentMethod,
   Product,
   SectionType,
   StoreConfig,
   StoreSection,
 } from '../types/store';
 
-export const FREE_SHIPPING_THRESHOLD = 120;
-export const STANDARD_SHIPPING_FEE = 12;
+export const FREE_SHIPPING_THRESHOLD = 15000;
+export const STANDARD_SHIPPING_FEE = 600;
 
 export function formatCurrency(amount: number): string {
-  return `$${amount.toFixed(2)}`;
+  return `${Math.round(amount).toLocaleString('en-US')} DA`;
 }
 
 export function buildCartKey(productId: string, colorName: string, size: string): string {
@@ -66,7 +67,11 @@ export function removeFromCart(cart: CartItem[], key: string): CartItem[] {
   return cart.filter((item) => item.key !== key);
 }
 
-export function calculateCartTotals(cart: CartItem[]): {
+export function calculateCheckoutTotals(
+  cart: CartItem[],
+  wilayaCode = '16',
+  deliveryType: DeliveryType = 'home',
+): {
   itemCount: number;
   subtotal: number;
   shippingCost: number;
@@ -74,13 +79,16 @@ export function calculateCartTotals(cart: CartItem[]): {
   freeShippingRemaining: number;
 } {
   const itemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const subtotal = Number(
-    cart.reduce((sum, item) => sum + item.price * item.quantity, 0).toFixed(2),
+  const subtotal = Math.round(
+    cart.reduce((sum, item) => sum + item.price * item.quantity, 0),
   );
+  const wilaya = getWilayaByCode(wilayaCode);
+  const baseShipping =
+    deliveryType === 'stop_desk' ? wilaya.stopDeskFee : wilaya.homeFee;
   const shippingCost =
-    subtotal === 0 || subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : STANDARD_SHIPPING_FEE;
-  const total = Number((subtotal + shippingCost).toFixed(2));
-  const freeShippingRemaining = Math.max(0, Number((FREE_SHIPPING_THRESHOLD - subtotal).toFixed(2)));
+    subtotal === 0 || subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : baseShipping;
+  const total = subtotal + shippingCost;
+  const freeShippingRemaining = Math.max(0, FREE_SHIPPING_THRESHOLD - subtotal);
   return {
     itemCount,
     subtotal,
@@ -88,6 +96,16 @@ export function calculateCartTotals(cart: CartItem[]): {
     total,
     freeShippingRemaining,
   };
+}
+
+export function calculateCartTotals(cart: CartItem[]): {
+  itemCount: number;
+  subtotal: number;
+  shippingCost: number;
+  total: number;
+  freeShippingRemaining: number;
+} {
+  return calculateCheckoutTotals(cart, '16', 'home');
 }
 
 export type SortOption = 'featured' | 'price_asc' | 'price_desc';
@@ -181,7 +199,7 @@ export function createCustomSection(type: SectionType, index: number): StoreSect
     type: 'pillars',
     enabled: true,
     label: 'Feature Pillars',
-    title: 'Why Koto Tees',
+    title: 'Why Ghosts Style Tees',
     subtitle: 'Three standards that define our fit and fabric.',
     ctaLabel: 'Shop Now',
     imageUrl: '/src/assets/images/tee_heavyweight_chalk_1797211226955.jpg',
@@ -196,21 +214,52 @@ export function createCustomSection(type: SectionType, index: number): StoreSect
 
 export interface CheckoutInput {
   customerName: string;
-  customerEmail: string;
-  shippingAddress: string;
-  city: string;
-  postalCode: string;
-  paymentMethod: PaymentMethod;
+  customerPhone: string;
+  wilayaCode: string;
+  commune: string;
+  deliveryType: DeliveryType;
+  streetAddress: string;
+  stopDeskOffice: string;
+}
+
+export function validateAlgerianPhone(rawPhone: string): {
+  valid: boolean;
+  normalized: string;
+} {
+  const digits = rawPhone.replace(/[\s\-().+]/g, '');
+  let localDigits = digits;
+  if (localDigits.startsWith('00213')) {
+    localDigits = localDigits.slice(5);
+  } else if (localDigits.startsWith('213')) {
+    localDigits = localDigits.slice(3);
+  }
+  if (localDigits.startsWith('0') && localDigits.length === 10) {
+    localDigits = localDigits.slice(1);
+  }
+  if (!/^[567]\d{8}$/.test(localDigits)) {
+    return { valid: false, normalized: rawPhone.trim() };
+  }
+  return {
+    valid: true,
+    normalized: `+213 ${localDigits.slice(0, 3)} ${localDigits.slice(3, 5)} ${localDigits.slice(5, 7)} ${localDigits.slice(7, 9)}`,
+  };
 }
 
 export function validateCheckoutInput(input: CheckoutInput): string | null {
   if (input.customerName.trim().length < 2) return 'Enter your full name.';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.customerEmail.trim())) {
-    return 'Enter a valid email address.';
+  if (!validateAlgerianPhone(input.customerPhone).valid) {
+    return 'Enter a valid Algerian phone number (e.g. 05 55 12 34 56).';
   }
-  if (input.shippingAddress.trim().length < 4) return 'Enter your street address.';
-  if (input.city.trim().length < 2) return 'Enter your city.';
-  if (input.postalCode.trim().length < 2) return 'Enter your postal code.';
+  const wilayaExists = ALGERIA_WILAYAS.some((w) => w.code === input.wilayaCode);
+  if (!wilayaExists) return 'Select your Wilaya.';
+  if (input.commune.trim().length < 2) return 'Select your Commune / Baladiya.';
+  if (input.deliveryType === 'home') {
+    if (input.streetAddress.trim().length < 4) {
+      return 'Enter your street address or neighborhood.';
+    }
+  } else if (input.stopDeskOffice.trim().length < 3) {
+    return 'Select a Stop Desk office.';
+  }
   return null;
 }
 
@@ -224,8 +273,8 @@ export function sanitizeProductForSave(product: Product): Product {
     id: product.id.replace(/[^a-zA-Z0-9_-]/g, '') || `tee-${Date.now()}`,
     title: product.title.trim().slice(0, 90) || 'Untitled T-Shirt',
     category: product.category.trim().slice(0, 40) || 'Heavyweight',
-    price: Math.max(0, Math.min(10000, Number(product.price) || 0)),
-    compareAtPrice: Math.max(0, Math.min(10000, Number(product.compareAtPrice) || 0)),
+    price: Math.max(0, Math.min(1000000, Number(product.price) || 0)),
+    compareAtPrice: Math.max(0, Math.min(1000000, Number(product.compareAtPrice) || 0)),
     fabricWeight: product.fabricWeight.trim().slice(0, 40) || '280 GSM',
     fit: product.fit.trim().slice(0, 40) || 'Relaxed Fit',
     description: product.description.trim().slice(0, 800) || 'Heavyweight organic cotton T-shirt.',
@@ -249,9 +298,9 @@ export function sanitizeProductForSave(product: Product): Product {
 export function sanitizeConfigForSave(config: StoreConfig): StoreConfig {
   return {
     ...config,
-    brandName: config.brandName.trim().slice(0, 60) || 'Koto Apparel',
+    brandName: config.brandName.trim().slice(0, 60) || 'Ghosts Style',
     promoText: config.promoText.trim().slice(0, 140),
-    accentColor: /^#[0-9A-Fa-f]{6}$/.test(config.accentColor) ? config.accentColor : '#1D4ED8',
+    accentColor: /^#[0-9A-Fa-f]{6}$/.test(config.accentColor) ? config.accentColor : '#2563EB',
     footerNote: config.footerNote.trim().slice(0, 180),
     sections: config.sections.slice(0, 10),
   };
@@ -267,19 +316,28 @@ export function buildOrderRecord(
   customerUid: string,
   source: 'cloud' | 'local',
 ): Order {
-  const totals = calculateCartTotals(cart);
+  const wilaya = getWilayaByCode(input.wilayaCode);
+  const totals = calculateCheckoutTotals(cart, wilaya.code, input.deliveryType);
+  const phone = validateAlgerianPhone(input.customerPhone).normalized;
   const nowIso = new Date().toISOString();
   const orderCode = generateOrderCode();
+  const resolvedAddress =
+    input.deliveryType === 'stop_desk'
+      ? input.stopDeskOffice.trim().slice(0, 200)
+      : input.streetAddress.trim().slice(0, 200);
+
   return {
     id: `${orderCode.toLowerCase()}-${Date.now().toString(36)}`,
     orderCode,
     customerUid,
     customerName: input.customerName.trim().slice(0, 100),
-    customerEmail: input.customerEmail.trim().slice(0, 120),
-    shippingAddress: input.shippingAddress.trim().slice(0, 200),
-    city: input.city.trim().slice(0, 80),
-    postalCode: input.postalCode.trim().slice(0, 24),
-    paymentMethod: input.paymentMethod,
+    customerPhone: phone.slice(0, 24),
+    wilayaCode: wilaya.code,
+    wilayaName: wilaya.name,
+    commune: input.commune.trim().slice(0, 80),
+    deliveryType: input.deliveryType,
+    shippingAddress: resolvedAddress,
+    paymentMethod: 'cod',
     items: cart.map((item) => ({
       productId: item.productId,
       title: item.title,
@@ -296,4 +354,26 @@ export function buildOrderRecord(
     createdAtIso: nowIso,
     source,
   };
+}
+
+export function normalizeAdminEmail(rawEmail: string): string {
+  return rawEmail.trim().toLowerCase();
+}
+
+export function validateAdminEmailInput(
+  rawEmail: string,
+  ownerEmail: string,
+  existingEmails: string[],
+): string | null {
+  const email = normalizeAdminEmail(rawEmail);
+  if (email.length < 3 || email.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return 'Enter a valid Google email address.';
+  }
+  if (email === normalizeAdminEmail(ownerEmail)) {
+    return 'This account is already the primary store owner.';
+  }
+  if (existingEmails.some((item) => normalizeAdminEmail(item) === email)) {
+    return 'This email already has administrator access.';
+  }
+  return null;
 }

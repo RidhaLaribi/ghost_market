@@ -13,10 +13,14 @@ import {
   Monitor,
   Plus,
   RotateCcw,
+  ShieldCheck,
   Smartphone,
   Trash2,
+  UserPlus,
 } from 'lucide-react';
+import { ADMIN_EMAIL } from '../lib/firebase';
 import {
+  AdminAccessEntry,
   BorderRadius,
   CardAspect,
   HeadingFont,
@@ -33,7 +37,9 @@ import {
   createCustomSection,
   formatCurrency,
   moveSection,
+  normalizeAdminEmail,
   toggleSectionVisibility,
+  validateAdminEmailInput,
 } from '../utils/storeLogic';
 import { getThemePalette } from '../utils/themeTokens';
 import { ImagePickerControl } from './ImagePickerControl';
@@ -44,6 +50,7 @@ interface AdminStudioProps {
   config: StoreConfig;
   products: Product[];
   orders: Order[];
+  adminEntries: AdminAccessEntry[];
   currentUser: { uid: string; email: string | null; emailVerified: boolean } | null;
   isAdmin: boolean;
   publishing: boolean;
@@ -51,6 +58,8 @@ interface AdminStudioProps {
   onUpdateConfig: (next: StoreConfig) => void;
   onUpdateProducts: (next: Product[], deletedId?: string) => void;
   onUpdateOrderStatus: (order: Order, nextStatus: OrderStatus) => Promise<void>;
+  onAddAdminEmail: (email: string) => Promise<void>;
+  onRemoveAdminEntry: (entry: AdminAccessEntry) => Promise<void>;
   onPublishCloud: () => Promise<void>;
   onResetDefaults: () => void;
   onSignInGoogle: () => Promise<void>;
@@ -58,10 +67,10 @@ interface AdminStudioProps {
   onCloseStudio: () => void;
 }
 
-type AdminTab = 'structure' | 'products' | 'design' | 'orders';
+type AdminTab = 'structure' | 'products' | 'design' | 'orders' | 'admins';
 
 const ACCENT_PRESETS = [
-  { label: 'Cobalt', hex: '#1D4ED8' },
+  { label: 'Cobalt', hex: '#2563EB' },
   { label: 'Crimson', hex: '#B83B24' },
   { label: 'Forest', hex: '#15803D' },
   { label: 'Ink', hex: '#18181B' },
@@ -74,6 +83,7 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
   config,
   products,
   orders,
+  adminEntries,
   currentUser,
   isAdmin,
   publishing,
@@ -81,6 +91,8 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
   onUpdateConfig,
   onUpdateProducts,
   onUpdateOrderStatus,
+  onAddAdminEmail,
+  onRemoveAdminEntry,
   onPublishCloud,
   onResetDefaults,
   onSignInGoogle,
@@ -98,10 +110,67 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
   const [confirmReset, setConfirmReset] = useState(false);
   const [newColorName, setNewColorName] = useState('');
   const [newColorHex, setNewColorHex] = useState('#1E1F22');
+  const [adminEmailInput, setAdminEmailInput] = useState('');
+  const [adminSubmitting, setAdminSubmitting] = useState(false);
+  const [adminFeedback, setAdminFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const [confirmRemoveAdminKey, setConfirmRemoveAdminKey] = useState<string | null>(null);
 
   const previewPalette = getThemePalette(config.surfaceMode);
   const editingProduct = products.find((p) => p.id === editingProductId) || null;
   const selectedSection = config.sections.find((s) => s.id === selectedSectionId) || null;
+
+  const handleSubmitNewAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const existingEmails = adminEntries.map((entry) => entry.email);
+    const validationError = validateAdminEmailInput(
+      adminEmailInput,
+      ADMIN_EMAIL,
+      existingEmails,
+    );
+    if (validationError) {
+      setAdminFeedback({ type: 'error', message: validationError });
+      return;
+    }
+
+    const normalized = normalizeAdminEmail(adminEmailInput);
+    setAdminSubmitting(true);
+    setAdminFeedback(null);
+    try {
+      await onAddAdminEmail(normalized);
+      setAdminEmailInput('');
+      setAdminFeedback({
+        type: 'success',
+        message: `${normalized} added. They can now sign in at /admin with Google.`,
+      });
+    } catch {
+      setAdminFeedback({
+        type: 'error',
+        message: 'Could not save administrator. Check your connection and try again.',
+      });
+    } finally {
+      setAdminSubmitting(false);
+    }
+  };
+
+  const handleConfirmRemoveAdmin = async (entry: AdminAccessEntry) => {
+    setAdminFeedback(null);
+    try {
+      await onRemoveAdminEntry(entry);
+      setConfirmRemoveAdminKey(null);
+      setAdminFeedback({
+        type: 'success',
+        message: `Removed administrator access for ${entry.email}.`,
+      });
+    } catch {
+      setAdminFeedback({
+        type: 'error',
+        message: 'Could not remove administrator. Try again.',
+      });
+    }
+  };
 
   const updateSection = (sectionId: string, patch: Partial<StoreSection>) => {
     onUpdateConfig({
@@ -316,16 +385,17 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
       {/* Main Split Workspace */}
       <div className="flex-1 flex flex-col lg:flex-row min-h-0">
         {/* Left Control Dock */}
-        <aside className="w-full lg:w-[430px] shrink-0 bg-white border-r border-neutral-200 flex flex-col max-h-none lg:max-h-[calc(100vh-3.5rem)]">
+        <aside className="w-full lg:w-[468px] shrink-0 bg-white border-r border-neutral-200 flex flex-col max-h-none lg:max-h-[calc(100vh-3.5rem)]">
           {/* Tabs */}
           <div className="p-3 border-b border-neutral-200">
-            <div className="grid grid-cols-4 gap-1 p-1 bg-neutral-100 rounded-lg" role="tablist">
+            <div className="grid grid-cols-5 gap-1 p-1 bg-neutral-100 rounded-lg" role="tablist">
               {(
                 [
                   { id: 'structure', label: 'Structure' },
                   { id: 'products', label: 'Products' },
                   { id: 'design', label: 'Design' },
                   { id: 'orders', label: `Orders (${orders.length})` },
+                  { id: 'admins', label: `Admins (${1 + adminEntries.length})` },
                 ] as const
               ).map((tab) => {
                 const active = activeTab === tab.id;
@@ -336,7 +406,7 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`py-2 px-2 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap truncate ${
+                    className={`py-2 px-1.5 text-[11px] sm:text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap truncate ${
                       active
                         ? 'bg-white text-neutral-900 shadow-xs'
                         : 'text-neutral-600 hover:text-neutral-900'
@@ -802,12 +872,12 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                     <div className="grid grid-cols-3 gap-2">
                       <div className="space-y-1">
                         <label className="block text-xs font-medium text-neutral-700">
-                          Price ($)
+                          Price (DA)
                         </label>
                         <input
                           type="number"
                           min={0}
-                          step={1}
+                          step={100}
                           value={editingProduct.price}
                           onChange={(e) =>
                             updateProductField(editingProduct.id, {
@@ -819,7 +889,7 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                       </div>
                       <div className="space-y-1">
                         <label className="block text-xs font-medium text-neutral-700">
-                          Compare ($)
+                          Compare (DA)
                         </label>
                         <input
                           type="number"
@@ -1082,10 +1152,10 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                     <div className="grid grid-cols-2 gap-2">
                       {(
                         [
+                          { id: 'charcoal', label: 'Charcoal Dark', swatch: '#0E0F11' },
                           { id: 'chalk', label: 'Chalk Light', swatch: '#F7F7F5' },
                           { id: 'paper', label: 'Warm Paper', swatch: '#FAF8F4' },
                           { id: 'slate', label: 'Soft Slate', swatch: '#F3F5F8' },
-                          { id: 'charcoal', label: 'Charcoal Dark', swatch: '#131416' },
                         ] as Array<{ id: SurfaceMode; label: string; swatch: string }>
                       ).map((mode) => (
                         <button
@@ -1282,15 +1352,21 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                         </div>
                         <div className="text-xs text-neutral-600 space-y-0.5">
                           <p className="font-medium text-neutral-800">{order.customerName}</p>
-                          <p>{order.customerEmail}</p>
+                          <p className="font-mono">{order.customerPhone}</p>
                           <p>
-                            {order.shippingAddress}, {order.city} {order.postalCode}
+                            {order.wilayaCode} - {order.wilayaName}
+                            {order.commune ? ` · ${order.commune}` : ''}
+                          </p>
+                          <p>
+                            {order.deliveryType === 'stop_desk'
+                              ? 'Stop Desk'
+                              : 'Home Delivery'}
+                            : {order.shippingAddress}
                           </p>
                         </div>
                         <div className="pt-2 border-t border-neutral-100 flex items-center justify-between gap-2">
                           <span className="text-[11px] text-neutral-500">
-                            {order.items.reduce((s, i) => s + i.quantity, 0)} items ·{' '}
-                            {order.paymentMethod === 'cod' ? 'COD' : 'Card'}
+                            {order.items.reduce((s, i) => s + i.quantity, 0)} items · COD
                           </span>
                           <select
                             aria-label={`Order status for ${order.orderCode}`}
@@ -1310,6 +1386,147 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                     ))}
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* TAB 5: ADMINS */}
+            {activeTab === 'admins' && (
+              <div className="space-y-5">
+                <div className="space-y-1">
+                  <h2 className="text-sm font-bold text-neutral-900">Store Administrators</h2>
+                  <p className="text-xs text-neutral-500">
+                    Add Google email addresses to grant access to edit images, structure, products, and orders at /admin.
+                  </p>
+                </div>
+
+                <form onSubmit={(e) => void handleSubmitNewAdmin(e)} className="space-y-2.5">
+                  <label
+                    htmlFor="add-admin-email"
+                    className="block text-xs font-medium text-neutral-700"
+                  >
+                    Administrator Google Email
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="add-admin-email"
+                      type="email"
+                      value={adminEmailInput}
+                      onChange={(e) => {
+                        setAdminEmailInput(e.target.value);
+                        if (adminFeedback) setAdminFeedback(null);
+                      }}
+                      placeholder="teammate@gmail.com"
+                      className="flex-1 min-w-0 px-3 py-2 text-xs border border-neutral-300 rounded-md bg-white"
+                    />
+                    <button
+                      type="submit"
+                      disabled={adminSubmitting || !adminEmailInput.trim()}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-md cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>{adminSubmitting ? 'Adding...' : 'Add Admin'}</span>
+                    </button>
+                  </div>
+                </form>
+
+                {adminFeedback && (
+                  <div
+                    role="status"
+                    className={`p-3 rounded-md border text-xs ${
+                      adminFeedback.type === 'success'
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                        : 'border-red-200 bg-red-50 text-red-700'
+                    }`}
+                  >
+                    {adminFeedback.message}
+                  </div>
+                )}
+
+                <div className="space-y-2.5">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
+                    Active Admins ({1 + adminEntries.length})
+                  </h3>
+
+                  {/* Built-in primary owner */}
+                  <div className="p-3 border border-neutral-200 rounded-lg bg-neutral-50 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <ShieldCheck className="w-3.5 h-3.5 text-blue-700 shrink-0" />
+                        <span className="text-xs font-semibold text-neutral-900 truncate">
+                          {ADMIN_EMAIL}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-neutral-500 mt-0.5">
+                        Primary Store Owner · Built-in access
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-mono uppercase tracking-wider text-neutral-500 shrink-0">
+                      Owner
+                    </span>
+                  </div>
+
+                  {/* Additional cloud admins */}
+                  {adminEntries.map((entry) => {
+                    const entryKey = `${entry.kind}:${entry.id}`;
+                    const isSelf =
+                      Boolean(currentUser?.email) &&
+                      normalizeAdminEmail(entry.email) ===
+                        normalizeAdminEmail(currentUser?.email || '');
+                    const isConfirming = confirmRemoveAdminKey === entryKey;
+
+                    return (
+                      <div
+                        key={entryKey}
+                        className="p-3 border border-neutral-200 rounded-lg bg-white flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-neutral-900 truncate">
+                            {entry.email}
+                          </p>
+                          <p className="text-[11px] text-neutral-500 mt-0.5 truncate">
+                            {entry.addedByEmail
+                              ? `Added by ${entry.addedByEmail}`
+                              : entry.kind === 'uid'
+                                ? 'UID allowlist entry'
+                                : 'Invited administrator'}
+                          </p>
+                        </div>
+
+                        {isSelf ? (
+                          <span className="text-[11px] font-mono text-neutral-500 shrink-0">
+                            Current
+                          </span>
+                        ) : !isConfirming ? (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRemoveAdminKey(entryKey)}
+                            aria-label={`Remove admin ${entry.email}`}
+                            className="p-1.5 rounded hover:bg-red-50 text-red-600 cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        ) : (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => void handleConfirmRemoveAdmin(entry)}
+                              className="px-2 py-1 text-[11px] font-semibold bg-red-600 text-white rounded cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmRemoveAdminKey(null)}
+                              className="px-1.5 py-1 text-[11px] text-neutral-600 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>

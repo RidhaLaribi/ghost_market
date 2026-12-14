@@ -1,14 +1,32 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
-import { CartItem, Order, PaymentMethod, StoreConfig } from '../types/store';
+import {
+  Banknote,
+  Building2,
+  Check,
+  CheckCircle2,
+  Home,
+  Minus,
+  Phone,
+  Plus,
+  ShoppingBag,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { ALGERIA_WILAYAS, getWilayaByCode } from '../data/algeriaLocations';
+import { CartItem, DeliveryType, Order, StoreConfig } from '../types/store';
 import {
   buildOrderRecord,
-  calculateCartTotals,
+  calculateCheckoutTotals,
   formatCurrency,
   FREE_SHIPPING_THRESHOLD,
   validateCheckoutInput,
 } from '../utils/storeLogic';
-import { getHeadingFontFamily, getRadiusValue, ThemePalette } from '../utils/themeTokens';
+import {
+  getHeadingFontFamily,
+  getRadiusValue,
+  getReadableAccent,
+  ThemePalette,
+} from '../utils/themeTokens';
 import { ResilientImage } from './ResilientImage';
 
 interface CartDrawerProps {
@@ -16,14 +34,20 @@ interface CartDrawerProps {
   cart: CartItem[];
   config: StoreConfig;
   palette: ThemePalette;
-  currentUser: { uid: string; email: string | null; displayName: string | null; emailVerified: boolean } | null;
+  currentUser: {
+    uid: string;
+    email: string | null;
+    displayName: string | null;
+    emailVerified: boolean;
+  } | null;
   onClose: () => void;
   onUpdateQty: (key: string, delta: number) => void;
   onRemoveItem: (key: string) => void;
   onPlaceOrder: (order: Order) => Promise<void>;
-  onSignInGoogle: () => Promise<void>;
   onTrackCreatedOrder: (orderCode: string) => void;
 }
+
+const DEFAULT_WILAYA = getWilayaByCode('16');
 
 export const CartDrawer: React.FC<CartDrawerProps> = ({
   open,
@@ -35,16 +59,18 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   onUpdateQty,
   onRemoveItem,
   onPlaceOrder,
-  onSignInGoogle,
   onTrackCreatedOrder,
 }) => {
   const [step, setStep] = useState<'bag' | 'checkout' | 'confirmed'>('bag');
-  const [customerName, setCustomerName] = useState(currentUser?.displayName || '');
-  const [customerEmail, setCustomerEmail] = useState(currentUser?.email || '');
-  const [shippingAddress, setShippingAddress] = useState('');
-  const [city, setCity] = useState('');
-  const [postalCode, setPostalCode] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card_demo');
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [wilayaCode, setWilayaCode] = useState(DEFAULT_WILAYA.code);
+  const [commune, setCommune] = useState(DEFAULT_WILAYA.communes[0] || 'Alger Centre');
+  const [deliveryType, setDeliveryType] = useState<DeliveryType>('home');
+  const [streetAddress, setStreetAddress] = useState('');
+  const [stopDeskOffice, setStopDeskOffice] = useState(
+    DEFAULT_WILAYA.stopDesks[0] || '',
+  );
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
@@ -53,18 +79,31 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   const radius = getRadiusValue(config.borderRadius);
   const headingFont = getHeadingFontFamily(config.headingFont);
-  const totals = calculateCartTotals(cart);
-  const freeProgress = Math.min(100, Math.round((totals.subtotal / FREE_SHIPPING_THRESHOLD) * 100));
+  const readableAccent = getReadableAccent(config.accentColor, palette.isDark);
+  const activeWilaya = getWilayaByCode(wilayaCode);
+  const totals = calculateCheckoutTotals(cart, activeWilaya.code, deliveryType);
+  const freeProgress = Math.min(
+    100,
+    Math.round((totals.subtotal / FREE_SHIPPING_THRESHOLD) * 100),
+  );
+
+  const handleWilayaChange = (nextCode: string) => {
+    const nextWilaya = getWilayaByCode(nextCode);
+    setWilayaCode(nextWilaya.code);
+    setCommune(nextWilaya.communes[0] || nextWilaya.name);
+    setStopDeskOffice(nextWilaya.stopDesks[0] || `Express Desk — ${nextWilaya.name}`);
+  };
 
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const errorMsg = validateCheckoutInput({
       customerName,
-      customerEmail,
-      shippingAddress,
-      city,
-      postalCode,
-      paymentMethod,
+      customerPhone,
+      wilayaCode: activeWilaya.code,
+      commune,
+      deliveryType,
+      streetAddress,
+      stopDeskOffice,
     });
     if (errorMsg) {
       setFormError(errorMsg);
@@ -74,19 +113,21 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     setFormError(null);
     setSubmitting(true);
     try {
-      const canCloud = Boolean(currentUser?.uid && currentUser.emailVerified);
+      const uid =
+        currentUser?.uid && currentUser.emailVerified ? currentUser.uid : 'guest';
       const order = buildOrderRecord(
         {
           customerName,
-          customerEmail,
-          shippingAddress,
-          city,
-          postalCode,
-          paymentMethod,
+          customerPhone,
+          wilayaCode: activeWilaya.code,
+          commune,
+          deliveryType,
+          streetAddress,
+          stopDeskOffice,
         },
         cart,
-        canCloud && currentUser ? currentUser.uid : 'guest-local',
-        canCloud ? 'cloud' : 'local',
+        uid,
+        'cloud',
       );
       await onPlaceOrder(order);
       setConfirmedOrder(order);
@@ -106,10 +147,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
-      aria-label="Shopping Bag"
+      aria-label={step === 'checkout' ? 'Checkout Details' : 'Shopping Bag'}
       onClick={resetAndClose}
     >
       <aside
@@ -147,49 +188,66 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-6">
           {step === 'confirmed' && confirmedOrder ? (
-            <div className="space-y-6 py-4">
+            <div className="space-y-6 py-2">
               <div className="flex items-start gap-3">
                 <CheckCircle2
                   className="w-6 h-6 shrink-0 mt-0.5"
-                  style={{ color: config.accentColor }}
+                  style={{ color: readableAccent }}
                 />
                 <div className="space-y-1">
                   <p className="text-lg font-bold" style={{ fontFamily: headingFont }}>
                     Order {confirmedOrder.orderCode} Confirmed
                   </p>
                   <p className="text-sm" style={{ color: palette.muted }}>
-                    Preparing shipment for {confirmedOrder.customerName}. Confirmation sent to{' '}
-                    {confirmedOrder.customerEmail}.
+                    Thank you, {confirmedOrder.customerName}. Our team will call{' '}
+                    <span className="font-mono">{confirmedOrder.customerPhone}</span> to
+                    confirm delivery.
                   </p>
                 </div>
               </div>
 
               <div
-                className="border p-4 space-y-3 text-sm"
+                className="border p-4 space-y-2.5 text-sm"
                 style={{
                   backgroundColor: palette.subtleSurface,
                   borderColor: palette.border,
                   borderRadius: radius,
                 }}
               >
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-3">
                   <span style={{ color: palette.muted }}>Order Code</span>
                   <span className="font-mono font-semibold">{confirmedOrder.orderCode}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span style={{ color: palette.muted }}>Status</span>
-                  <span className="font-medium">{confirmedOrder.status}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span style={{ color: palette.muted }}>Payment</span>
-                  <span>
-                    {confirmedOrder.paymentMethod === 'cod'
-                      ? 'Cash on Delivery'
-                      : 'Card Checkout'}
+                <div className="flex justify-between gap-3">
+                  <span style={{ color: palette.muted }}>Location</span>
+                  <span className="text-right font-medium">
+                    {confirmedOrder.wilayaCode} - {confirmedOrder.wilayaName} ·{' '}
+                    {confirmedOrder.commune}
                   </span>
                 </div>
-                <div className="flex justify-between pt-2 border-t" style={{ borderColor: palette.border }}>
-                  <span className="font-semibold">Total</span>
+                <div className="flex justify-between gap-3">
+                  <span style={{ color: palette.muted }}>Delivery Type</span>
+                  <span className="font-medium">
+                    {confirmedOrder.deliveryType === 'stop_desk'
+                      ? 'Stop Desk'
+                      : 'Home Delivery'}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span style={{ color: palette.muted }}>Destination</span>
+                  <span className="text-right max-w-[60%] break-words">
+                    {confirmedOrder.shippingAddress}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span style={{ color: palette.muted }}>Payment</span>
+                  <span>Cash on Delivery</span>
+                </div>
+                <div
+                  className="flex justify-between pt-2.5 border-t"
+                  style={{ borderColor: palette.border }}
+                >
+                  <span className="font-semibold">Total to Pay</span>
                   <span className="font-mono font-semibold tabular-nums">
                     {formatCurrency(confirmedOrder.total)}
                   </span>
@@ -204,7 +262,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     resetAndClose();
                     onTrackCreatedOrder(code);
                   }}
-                  className="w-full py-3 text-sm font-semibold text-white cursor-pointer"
+                  className="w-full py-3 text-sm font-semibold text-white cursor-pointer hover:opacity-90"
                   style={{ backgroundColor: config.accentColor, borderRadius: radius }}
                 >
                   Track Order Status
@@ -212,7 +270,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 <button
                   type="button"
                   onClick={resetAndClose}
-                  className="w-full py-2.5 text-sm font-medium border cursor-pointer"
+                  className="w-full py-2.5 text-sm font-medium border cursor-pointer hover:opacity-80"
                   style={{ borderColor: palette.border, borderRadius: radius }}
                 >
                   Continue Shopping
@@ -221,39 +279,22 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             </div>
           ) : step === 'checkout' ? (
             <form id="checkout-form" onSubmit={handleCheckoutSubmit} className="space-y-4">
-              {!currentUser && (
-                <div
-                  className="p-3.5 border text-xs space-y-2"
-                  style={{
-                    backgroundColor: palette.subtleSurface,
-                    borderColor: palette.border,
-                    borderRadius: radius,
-                  }}
-                >
-                  <p style={{ color: palette.muted }}>
-                    Sign in with Google to save your order to your account, or place a quick guest order below.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={onSignInGoogle}
-                    className="underline font-semibold cursor-pointer"
-                    style={{ color: config.accentColor }}
-                  >
-                    Sign in with Google
-                  </button>
-                </div>
-              )}
-
               {formError && (
                 <div
                   role="alert"
-                  className="p-3 text-xs font-medium border border-red-400 bg-red-50 text-red-800"
-                  style={{ borderRadius: radius }}
+                  className="p-3 text-xs font-medium border"
+                  style={{
+                    borderRadius: radius,
+                    borderColor: palette.isDark ? 'rgba(248, 113, 113, 0.45)' : '#F87171',
+                    backgroundColor: palette.isDark ? 'rgba(239, 68, 68, 0.14)' : '#FEF2F2',
+                    color: palette.isDark ? '#FCA5A5' : '#991B1B',
+                  }}
                 >
                   {formError}
                 </div>
               )}
 
+              {/* Full Name */}
               <div className="space-y-1.5">
                 <label htmlFor="checkout-name" className="block text-xs font-medium">
                   Full Name
@@ -264,128 +305,248 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   required
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="Alex Mercer"
+                  placeholder="Mohamed Amine / الاسم واللقب"
                   className="w-full px-3 py-2.5 text-sm border outline-none"
                   style={{
                     backgroundColor: palette.bg,
                     borderColor: palette.border,
+                    color: palette.text,
                     borderRadius: radius,
                   }}
                 />
               </div>
 
+              {/* Mandatory Phone Number */}
               <div className="space-y-1.5">
-                <label htmlFor="checkout-email" className="block text-xs font-medium">
-                  Email Address
+                <label htmlFor="checkout-phone" className="block text-xs font-medium">
+                  Phone Number <span style={{ color: palette.muted }}>(Required for delivery call)</span>
                 </label>
-                <input
-                  id="checkout-email"
-                  type="email"
-                  required
-                  value={customerEmail}
-                  onChange={(e) => setCustomerEmail(e.target.value)}
-                  placeholder="alex@example.com"
-                  className="w-full px-3 py-2.5 text-sm border outline-none"
+                <div
+                  className="flex items-center border overflow-hidden"
                   style={{
                     backgroundColor: palette.bg,
                     borderColor: palette.border,
                     borderRadius: radius,
                   }}
-                />
+                >
+                  <div
+                    className="px-3 py-2.5 text-xs font-mono font-semibold border-r inline-flex items-center gap-1.5 shrink-0"
+                    style={{
+                      backgroundColor: palette.subtleSurface,
+                      borderColor: palette.border,
+                      color: palette.text,
+                    }}
+                  >
+                    <Phone className="w-3.5 h-3.5" style={{ color: readableAccent }} />
+                    <span>+213</span>
+                  </div>
+                  <input
+                    id="checkout-phone"
+                    type="tel"
+                    inputMode="tel"
+                    required
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    placeholder="05 55 12 34 56"
+                    className="flex-1 min-w-0 px-3 py-2.5 text-sm bg-transparent outline-none font-mono"
+                    style={{ color: palette.text }}
+                  />
+                </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label htmlFor="checkout-address" className="block text-xs font-medium">
-                  Shipping Address
-                </label>
-                <input
-                  id="checkout-address"
-                  type="text"
-                  required
-                  value={shippingAddress}
-                  onChange={(e) => setShippingAddress(e.target.value)}
-                  placeholder="450 Mercer Street, Apt 4B"
-                  className="w-full px-3 py-2.5 text-sm border outline-none"
-                  style={{
-                    backgroundColor: palette.bg,
-                    borderColor: palette.border,
-                    borderRadius: radius,
-                  }}
-                />
-              </div>
-
+              {/* Side-by-side Wilaya & Commune */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <label htmlFor="checkout-city" className="block text-xs font-medium">
-                    City
+                  <label htmlFor="checkout-wilaya" className="block text-xs font-medium">
+                    Wilaya
                   </label>
-                  <input
-                    id="checkout-city"
-                    type="text"
-                    required
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    placeholder="New York"
-                    className="w-full px-3 py-2.5 text-sm border outline-none"
+                  <select
+                    id="checkout-wilaya"
+                    value={activeWilaya.code}
+                    onChange={(e) => handleWilayaChange(e.target.value)}
+                    className="w-full px-2.5 py-2.5 text-sm border outline-none cursor-pointer"
                     style={{
                       backgroundColor: palette.bg,
                       borderColor: palette.border,
+                      color: palette.text,
                       borderRadius: radius,
                     }}
-                  />
+                  >
+                    {ALGERIA_WILAYAS.map((w) => (
+                      <option key={w.code} value={w.code}>
+                        {w.code} - {w.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
+
                 <div className="space-y-1.5">
-                  <label htmlFor="checkout-postal" className="block text-xs font-medium">
-                    Postal Code
+                  <label htmlFor="checkout-commune" className="block text-xs font-medium">
+                    Commune / Baladiya
                   </label>
-                  <input
-                    id="checkout-postal"
-                    type="text"
-                    required
-                    value={postalCode}
-                    onChange={(e) => setPostalCode(e.target.value)}
-                    placeholder="10013"
-                    className="w-full px-3 py-2.5 text-sm border outline-none"
+                  <select
+                    id="checkout-commune"
+                    value={commune}
+                    onChange={(e) => setCommune(e.target.value)}
+                    className="w-full px-2.5 py-2.5 text-sm border outline-none cursor-pointer"
                     style={{
                       backgroundColor: palette.bg,
                       borderColor: palette.border,
+                      color: palette.text,
                       borderRadius: radius,
                     }}
-                  />
+                  >
+                    {activeWilaya.communes.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
-              <div className="space-y-2 pt-1">
-                <span className="block text-xs font-medium">Payment Method</span>
+              {/* Delivery Type Toggle */}
+              <div className="space-y-2 pt-0.5">
+                <span className="block text-xs font-medium">Delivery Type</span>
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => setPaymentMethod('card_demo')}
-                    className="p-2.5 text-xs font-semibold border cursor-pointer"
+                    aria-pressed={deliveryType === 'home'}
+                    onClick={() => setDeliveryType('home')}
+                    className="p-3 border text-left transition-colors cursor-pointer space-y-1"
                     style={{
                       borderColor:
-                        paymentMethod === 'card_demo' ? config.accentColor : palette.border,
+                        deliveryType === 'home' ? config.accentColor : palette.border,
                       backgroundColor:
-                        paymentMethod === 'card_demo' ? palette.subtleSurface : 'transparent',
+                        deliveryType === 'home' ? palette.subtleSurface : palette.bg,
                       borderRadius: radius,
                     }}
                   >
-                    Card Express
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                        <Home className="w-3.5 h-3.5" />
+                        <span>Home Delivery</span>
+                      </span>
+                      {deliveryType === 'home' && (
+                        <Check className="w-3.5 h-3.5 shrink-0" style={{ color: readableAccent }} />
+                      )}
+                    </div>
+                    <p className="text-[11px] font-mono" style={{ color: palette.muted }}>
+                      {totals.subtotal >= FREE_SHIPPING_THRESHOLD
+                        ? 'Free'
+                        : formatCurrency(activeWilaya.homeFee)}
+                    </p>
                   </button>
+
                   <button
                     type="button"
-                    onClick={() => setPaymentMethod('cod')}
-                    className="p-2.5 text-xs font-semibold border cursor-pointer"
+                    aria-pressed={deliveryType === 'stop_desk'}
+                    onClick={() => setDeliveryType('stop_desk')}
+                    className="p-3 border text-left transition-colors cursor-pointer space-y-1"
                     style={{
                       borderColor:
-                        paymentMethod === 'cod' ? config.accentColor : palette.border,
+                        deliveryType === 'stop_desk'
+                          ? config.accentColor
+                          : palette.border,
                       backgroundColor:
-                        paymentMethod === 'cod' ? palette.subtleSurface : 'transparent',
+                        deliveryType === 'stop_desk' ? palette.subtleSurface : palette.bg,
                       borderRadius: radius,
                     }}
                   >
-                    Cash on Delivery
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                        <Building2 className="w-3.5 h-3.5" />
+                        <span>Stop Desk</span>
+                      </span>
+                      {deliveryType === 'stop_desk' && (
+                        <Check className="w-3.5 h-3.5 shrink-0" style={{ color: readableAccent }} />
+                      )}
+                    </div>
+                    <p className="text-[11px] font-mono" style={{ color: palette.muted }}>
+                      {totals.subtotal >= FREE_SHIPPING_THRESHOLD
+                        ? 'Free'
+                        : `${formatCurrency(activeWilaya.stopDeskFee)} · Save`}
+                    </p>
                   </button>
+                </div>
+              </div>
+
+              {/* Conditional Street Address vs Stop Desk Office */}
+              {deliveryType === 'home' ? (
+                <div className="space-y-1.5">
+                  <label htmlFor="checkout-address" className="block text-xs font-medium">
+                    Street Address / Neighborhood
+                  </label>
+                  <input
+                    id="checkout-address"
+                    type="text"
+                    required
+                    value={streetAddress}
+                    onChange={(e) => setStreetAddress(e.target.value)}
+                    placeholder="Cité 1200 Logements, Bâtiment B..."
+                    className="w-full px-3 py-2.5 text-sm border outline-none"
+                    style={{
+                      backgroundColor: palette.bg,
+                      borderColor: palette.border,
+                      color: palette.text,
+                      borderRadius: radius,
+                    }}
+                  />
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <label htmlFor="checkout-stop-desk" className="block text-xs font-medium">
+                    Express Stop Desk Office ({activeWilaya.name})
+                  </label>
+                  <select
+                    id="checkout-stop-desk"
+                    value={stopDeskOffice}
+                    onChange={(e) => setStopDeskOffice(e.target.value)}
+                    className="w-full px-3 py-2.5 text-sm border outline-none cursor-pointer"
+                    style={{
+                      backgroundColor: palette.bg,
+                      borderColor: palette.border,
+                      color: palette.text,
+                      borderRadius: radius,
+                    }}
+                  >
+                    {activeWilaya.stopDesks.map((desk) => (
+                      <option key={desk} value={desk}>
+                        {desk}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {/* Simplified Payment Method: Cash on Delivery only */}
+              <div className="space-y-1.5 pt-0.5">
+                <span className="block text-xs font-medium">Payment Method</span>
+                <div
+                  className="p-3.5 border flex items-center justify-between gap-3"
+                  style={{
+                    borderColor: config.accentColor,
+                    backgroundColor: palette.subtleSurface,
+                    borderRadius: radius,
+                  }}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <Banknote
+                      className="w-4 h-4 mt-0.5 shrink-0"
+                      style={{ color: readableAccent }}
+                    />
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-semibold">Cash on Delivery</p>
+                      <p className="text-[11px]" style={{ color: palette.muted }}>
+                        Pay cash when you receive your package
+                      </p>
+                    </div>
+                  </div>
+                  <Check
+                    className="w-4 h-4 shrink-0"
+                    style={{ color: readableAccent }}
+                    aria-hidden="true"
+                  />
                 </div>
               </div>
             </form>
@@ -394,7 +555,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               <ShoppingBag className="w-8 h-8 opacity-40" />
               <p className="text-sm font-medium">Your shopping bag is empty.</p>
               <p className="text-xs max-w-xs" style={{ color: palette.muted }}>
-                Explore our heavyweight 280 GSM T-shirts and add your preferred fit and color.
+                Explore our heavyweight 280 GSM T-shirts and add your preferred fit and
+                color.
               </p>
             </div>
           ) : (
@@ -413,7 +575,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     ? `Add ${formatCurrency(totals.freeShippingRemaining)} more for free express shipping`
                     : 'You unlocked complimentary express shipping'}
                 </p>
-                <div className="w-full h-1.5 bg-black/10 overflow-hidden" style={{ borderRadius: radius }}>
+                <div
+                  className="w-full h-1.5 overflow-hidden"
+                  style={{
+                    borderRadius: radius,
+                    backgroundColor: palette.isDark
+                      ? 'rgba(255, 255, 255, 0.12)'
+                      : 'rgba(0, 0, 0, 0.08)',
+                  }}
+                >
                   <div
                     className="h-full transition-all duration-300"
                     style={{
@@ -425,9 +595,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               </div>
 
               {/* Cart items */}
-              <div className="divide-y" style={{ borderColor: palette.border }}>
+              <div>
                 {cart.map((item) => (
-                  <div key={item.key} className="py-4 flex gap-4">
+                  <div
+                    key={item.key}
+                    className="py-4 flex gap-4 border-b last:border-b-0"
+                    style={{ borderColor: palette.border }}
+                  >
                     <div
                       className="w-20 h-20 shrink-0 overflow-hidden"
                       style={{
@@ -506,17 +680,30 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             <div className="space-y-1.5 text-sm">
               <div className="flex justify-between" style={{ color: palette.muted }}>
                 <span>Subtotal</span>
-                <span className="font-mono tabular-nums">{formatCurrency(totals.subtotal)}</span>
-              </div>
-              <div className="flex justify-between" style={{ color: palette.muted }}>
-                <span>Shipping</span>
                 <span className="font-mono tabular-nums">
-                  {totals.shippingCost === 0 ? 'Free' : formatCurrency(totals.shippingCost)}
+                  {formatCurrency(totals.subtotal)}
                 </span>
               </div>
-              <div className="flex justify-between pt-2 border-t font-semibold" style={{ borderColor: palette.border }}>
+              <div className="flex justify-between" style={{ color: palette.muted }}>
+                <span>
+                  Shipping{' '}
+                  {step === 'checkout' &&
+                    `(${activeWilaya.name} · ${deliveryType === 'stop_desk' ? 'Stop Desk' : 'Home'})`}
+                </span>
+                <span className="font-mono tabular-nums">
+                  {totals.shippingCost === 0
+                    ? 'Free'
+                    : formatCurrency(totals.shippingCost)}
+                </span>
+              </div>
+              <div
+                className="flex justify-between pt-2 border-t font-semibold"
+                style={{ borderColor: palette.border }}
+              >
                 <span>Total</span>
-                <span className="font-mono tabular-nums">{formatCurrency(totals.total)}</span>
+                <span className="font-mono tabular-nums">
+                  {formatCurrency(totals.total)}
+                </span>
               </div>
             </div>
 
@@ -546,7 +733,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   className="flex-1 py-3 text-sm font-semibold text-white cursor-pointer hover:opacity-90 disabled:opacity-50"
                   style={{ backgroundColor: config.accentColor, borderRadius: radius }}
                 >
-                  {submitting ? 'Placing Order...' : `Place Order · ${formatCurrency(totals.total)}`}
+                  {submitting
+                    ? 'Confirming Order...'
+                    : `Confirm Order · ${formatCurrency(totals.total)}`}
                 </button>
               </div>
             )}

@@ -35,12 +35,12 @@ export function getThemePalette(mode: SurfaceMode): ThemePalette {
     case 'charcoal':
       return {
         isDark: true,
-        bg: '#131416',
-        surface: '#1C1D20',
-        subtleSurface: '#24262A',
-        text: '#F4F4F2',
+        bg: '#0E0F11',
+        surface: '#16181C',
+        subtleSurface: '#1F2228',
+        text: '#F5F5F4',
         muted: '#A1A1AA',
-        border: 'rgba(255, 255, 255, 0.12)',
+        border: 'rgba(255, 255, 255, 0.11)',
       };
     case 'chalk':
     default:
@@ -54,6 +54,17 @@ export function getThemePalette(mode: SurfaceMode): ThemePalette {
         border: 'rgba(20, 20, 19, 0.10)',
       };
   }
+}
+
+export function getReadableAccent(accentHex: string, isDark: boolean): string {
+  if (!isDark) return accentHex;
+  const lower = accentHex.toLowerCase();
+  if (lower === '#1d4ed8' || lower === '#2563eb') return '#60A5FA';
+  if (lower === '#18181b') return '#E4E4E7';
+  if (lower === '#b83b24') return '#F87171';
+  if (lower === '#15803d') return '#4ADE80';
+  if (lower === '#b45309') return '#FBBF24';
+  return accentHex;
 }
 
 export function getHeadingFontFamily(font: HeadingFont): string {

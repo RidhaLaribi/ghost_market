@@ -20,6 +20,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidEmailKey(id) {
+      return id is string && id.size() >= 3 && id.size() <= 120 && id.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
     function isSignedIn() {
       return request.auth != null;
     }
@@ -30,8 +34,9 @@ service cloud.firestore {
 
     function isAdmin() {
       return isVerifiedUser() && (
-        request.auth.token.email == 'ridalaribi26@gmail.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        (request.auth.token.email is string && request.auth.token.email.lower() == 'ridalaribi26@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email is string && exists(/databases/$(database)/documents/adminEmails/$(request.auth.token.email.lower())))
       );
     }
 
@@ -76,8 +81,8 @@ service cloud.firestore {
       ])
       && data.title is string && data.title.size() >= 1 && data.title.size() <= 90
       && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
-      && data.price is number && data.price >= 0 && data.price <= 10000
-      && data.compareAtPrice is number && data.compareAtPrice >= 0 && data.compareAtPrice <= 10000
+      && data.price is number && data.price >= 0 && data.price <= 1000000
+      && data.compareAtPrice is number && data.compareAtPrice >= 0 && data.compareAtPrice <= 1000000
       && data.fabricWeight is string && data.fabricWeight.size() >= 1 && data.fabricWeight.size() <= 40
       && data.fit is string && data.fit.size() >= 1 && data.fit.size() <= 40
       && data.description is string && data.description.size() >= 1 && data.description.size() <= 800
@@ -94,27 +99,29 @@ service cloud.firestore {
 
     function isValidOrder(data) {
       return data.keys().hasAll([
-        'orderCode', 'customerUid', 'customerName', 'customerEmail', 'shippingAddress',
-        'city', 'postalCode', 'paymentMethod', 'items', 'subtotal', 'shippingCost',
-        'total', 'status', 'createdAt', 'updatedAt'
+        'orderCode', 'customerUid', 'customerName', 'customerPhone', 'wilayaCode',
+        'wilayaName', 'commune', 'deliveryType', 'shippingAddress', 'paymentMethod',
+        'items', 'subtotal', 'shippingCost', 'total', 'status', 'createdAt', 'updatedAt'
       ])
       && data.keys().hasOnly([
-        'orderCode', 'customerUid', 'customerName', 'customerEmail', 'shippingAddress',
-        'city', 'postalCode', 'paymentMethod', 'items', 'subtotal', 'shippingCost',
-        'total', 'status', 'createdAt', 'updatedAt'
+        'orderCode', 'customerUid', 'customerName', 'customerPhone', 'wilayaCode',
+        'wilayaName', 'commune', 'deliveryType', 'shippingAddress', 'paymentMethod',
+        'items', 'subtotal', 'shippingCost', 'total', 'status', 'createdAt', 'updatedAt'
       ])
       && data.orderCode is string && data.orderCode.size() >= 7 && data.orderCode.size() <= 12 && data.orderCode.matches('^KT-[0-9]{4,8}$')
       && data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128
       && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
-      && data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 120
+      && data.customerPhone is string && data.customerPhone.size() >= 8 && data.customerPhone.size() <= 24
+      && data.wilayaCode is string && data.wilayaCode.size() >= 2 && data.wilayaCode.size() <= 4
+      && data.wilayaName is string && data.wilayaName.size() >= 1 && data.wilayaName.size() <= 60
+      && data.commune is string && data.commune.size() >= 1 && data.commune.size() <= 80
+      && data.deliveryType is string && data.deliveryType in ['home', 'stop_desk']
       && data.shippingAddress is string && data.shippingAddress.size() >= 3 && data.shippingAddress.size() <= 200
-      && data.city is string && data.city.size() >= 1 && data.city.size() <= 80
-      && data.postalCode is string && data.postalCode.size() >= 1 && data.postalCode.size() <= 24
-      && data.paymentMethod is string && data.paymentMethod in ['cod', 'card_demo']
+      && data.paymentMethod is string && data.paymentMethod in ['cod']
       && data.items is list && data.items.size() >= 1 && data.items.size() <= 30 && data.items[0] is map
-      && data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 100000
-      && data.shippingCost is number && data.shippingCost >= 0 && data.shippingCost <= 1000
-      && data.total is number && data.total >= 0 && data.total <= 101000
+      && data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 10000000
+      && data.shippingCost is number && data.shippingCost >= 0 && data.shippingCost <= 50000
+      && data.total is number && data.total >= 0 && data.total <= 10050000
       && data.status is string && data.status in ['Pending', 'Preparing', 'Shipped', 'Delivered']
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
@@ -126,7 +133,7 @@ service cloud.firestore {
       && data.orderCode is string && data.orderCode.size() >= 7 && data.orderCode.size() <= 12 && data.orderCode.matches('^KT-[0-9]{4,8}$')
       && data.status is string && data.status in ['Pending', 'Preparing', 'Shipped', 'Delivered']
       && data.itemCount is number && data.itemCount >= 1 && data.itemCount <= 200
-      && data.total is number && data.total >= 0 && data.total <= 101000
+      && data.total is number && data.total >= 0 && data.total <= 10050000
       && data.updatedAt is timestamp;
     }
 
@@ -134,6 +141,15 @@ service cloud.firestore {
       return data.keys().hasAll(['email', 'addedAt'])
       && data.keys().hasOnly(['email', 'addedAt'])
       && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+      && data.addedAt is timestamp;
+    }
+
+    function isValidAdminEmail(data) {
+      return data.keys().hasAll(['email', 'addedBy', 'addedByEmail', 'addedAt'])
+      && data.keys().hasOnly(['email', 'addedBy', 'addedByEmail', 'addedAt'])
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+      && data.addedBy is string && data.addedBy == request.auth.uid
+      && data.addedByEmail is string && data.addedByEmail.size() <= 120
       && data.addedAt is timestamp;
     }
 
@@ -158,10 +174,9 @@ service cloud.firestore {
     match /orders/{orderId} {
       allow get: if isValidId(orderId) && (isAdmin() || (isVerifiedUser() && existing().customerUid == request.auth.uid));
       allow list: if isAdmin() || (isVerifiedUser() && existing().customerUid == request.auth.uid);
-      allow create: if isVerifiedUser()
+      allow create: if (incoming().customerUid == 'guest' || (isVerifiedUser() && incoming().customerUid == request.auth.uid))
         && isValidId(orderId)
         && isValidOrder(incoming())
-        && incoming().customerUid == request.auth.uid
         && incoming().status == 'Pending'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
@@ -180,8 +195,7 @@ service cloud.firestore {
     match /orderStatus/{orderCode} {
       allow get: if isValidId(orderCode);
       allow list: if false;
-      allow create: if isVerifiedUser()
-        && isValidId(orderCode)
+      allow create: if isValidId(orderCode)
         && isValidOrderStatus(incoming())
         && incoming().orderCode == orderCode
         && incoming().status == 'Pending'
@@ -203,6 +217,14 @@ service cloud.firestore {
       allow create: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming()) && incoming().addedAt == request.time;
       allow update: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming()) && incoming().addedAt == existing().addedAt;
       allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    match /adminEmails/{emailKey} {
+      allow get: if isVerifiedUser() && isValidEmailKey(emailKey) && ((request.auth.token.email is string && request.auth.token.email.lower() == emailKey) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidEmailKey(emailKey) && isValidAdminEmail(incoming()) && incoming().email.lower() == emailKey && incoming().addedAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidEmailKey(emailKey) && emailKey != 'ridalaribi26@gmail.com' && !(request.auth.token.email is string && request.auth.token.email.lower() == emailKey);
     }
   }
 }

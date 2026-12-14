@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import { AdminAuthGate } from './components/AdminAuthGate';
 import { AdminStudio } from './components/AdminStudio';
 import { CartDrawer } from './components/CartDrawer';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -10,7 +11,9 @@ import { TrackOrderModal } from './components/TrackOrderModal';
 import { DEFAULT_PRODUCTS, DEFAULT_STORE_CONFIG } from './data/defaultStore';
 import { auth, googleProvider } from './lib/firebase';
 import {
+  addAdminEmailToCloud,
   checkIsAdminUser,
+  fetchAdminEntriesFromCloud,
   fetchCustomerOrders,
   fetchOrdersForAdmin,
   fetchStorefrontFromCloud,
@@ -18,16 +21,27 @@ import {
   loadLocalConfig,
   loadLocalOrders,
   loadLocalProducts,
+  loadThemeOverride,
   placeCloudOrder,
   publishProductsToCloud,
   publishStoreConfigToCloud,
+  removeAdminEntryFromCloud,
   saveLocalCart,
   saveLocalConfig,
   saveLocalOrders,
   saveLocalProducts,
+  saveThemeOverride,
   updateOrderStatusInCloud,
 } from './services/storeService';
-import { CartItem, Order, OrderStatus, Product, StoreConfig } from './types/store';
+import {
+  AdminAccessEntry,
+  CartItem,
+  Order,
+  OrderStatus,
+  Product,
+  StoreConfig,
+  SurfaceMode,
+} from './types/store';
 import {
   addToCart,
   calculateCartTotals,
@@ -52,12 +66,15 @@ function StorefrontApp() {
     }
   });
 
-  const [viewMode, setViewMode] = useState<'store' | 'admin'>('store');
+  const [viewMode, setViewMode] = useState<'store' | 'admin'>(() =>
+    window.location.pathname === '/admin' ? 'admin' : 'store',
+  );
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [trackOrderOpen, setTrackOrderOpen] = useState(false);
   const [trackOrderCode, setTrackOrderCode] = useState('');
 
+  const [authReady, setAuthReady] = useState(false);
   const [authUser, setAuthUser] = useState<{
     uid: string;
     email: string | null;
@@ -65,8 +82,29 @@ function StorefrontApp() {
     emailVerified: boolean;
   } | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [adminEntries, setAdminEntries] = useState<AdminAccessEntry[]>([]);
+  const [themeOverride, setThemeOverride] = useState<'dark' | 'light' | null>(() =>
+    loadThemeOverride(),
+  );
   const [publishing, setPublishing] = useState(false);
   const [publishMessage, setPublishMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setViewMode(window.location.pathname === '/admin' ? 'admin' : 'store');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigateTo = (nextMode: 'store' | 'admin') => {
+    const targetPath = nextMode === 'admin' ? '/admin' : '/';
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+    }
+    window.scrollTo(0, 0);
+    setViewMode(nextMode);
+  };
 
   // Persist local cart
   useEffect(() => {
@@ -107,6 +145,8 @@ function StorefrontApp() {
       if (!user) {
         setAuthUser(null);
         setIsAdmin(false);
+        setAdminEntries([]);
+        setAuthReady(true);
         setOrders(loadLocalOrders());
         return;
       }
@@ -122,6 +162,15 @@ function StorefrontApp() {
         user.emailVerified,
       );
       setIsAdmin(adminStatus);
+      setAuthReady(true);
+
+      if (adminStatus) {
+        fetchAdminEntriesFromCloud()
+          .then((entries) => setAdminEntries(entries))
+          .catch(() => setAdminEntries([]));
+      } else {
+        setAdminEntries([]);
+      }
 
       try {
         const cloudOrders = adminStatus
@@ -142,10 +191,35 @@ function StorefrontApp() {
     return unsub;
   }, []);
 
-  const palette = useMemo(() => getThemePalette(config.surfaceMode), [config.surfaceMode]);
+  const effectiveSurfaceMode: SurfaceMode =
+    themeOverride === 'dark'
+      ? 'charcoal'
+      : themeOverride === 'light'
+        ? 'chalk'
+        : config.surfaceMode;
+
+  const palette = useMemo(
+    () => getThemePalette(effectiveSurfaceMode),
+    [effectiveSurfaceMode],
+  );
   const cartTotals = useMemo(() => calculateCartTotals(cart), [cart]);
 
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', palette.isDark);
+    document.documentElement.style.colorScheme = palette.isDark ? 'dark' : 'light';
+  }, [palette.isDark]);
+
+  const handleToggleTheme = () => {
+    const nextOverride: 'dark' | 'light' = palette.isDark ? 'light' : 'dark';
+    setThemeOverride(nextOverride);
+    saveThemeOverride(nextOverride);
+  };
+
   const handleUpdateConfig = (next: StoreConfig) => {
+    if (next.surfaceMode !== config.surfaceMode) {
+      setThemeOverride(null);
+      saveThemeOverride(null);
+    }
     setConfig(next);
     saveLocalConfig(next);
     setPublishMessage(null);
@@ -215,10 +289,13 @@ function StorefrontApp() {
   };
 
   const handlePlaceOrder = async (order: Order) => {
-    if (order.source === 'cloud') {
+    let savedOrder = order;
+    try {
       await placeCloudOrder(order);
+    } catch {
+      savedOrder = { ...order, source: 'local' };
     }
-    const nextOrders = [order, ...orders];
+    const nextOrders = [savedOrder, ...orders];
     setOrders(nextOrders);
     saveLocalOrders(nextOrders);
     setCart([]);
@@ -235,6 +312,21 @@ function StorefrontApp() {
     saveLocalOrders(nextOrders);
   };
 
+  const handleAddAdminEmail = async (email: string) => {
+    const created = await addAdminEmailToCloud(email);
+    setAdminEntries((prev) => [
+      created,
+      ...prev.filter((item) => !(item.kind === 'email' && item.id === created.id)),
+    ]);
+  };
+
+  const handleRemoveAdminEntry = async (entry: AdminAccessEntry) => {
+    await removeAdminEntryFromCloud(entry);
+    setAdminEntries((prev) =>
+      prev.filter((item) => !(item.kind === entry.kind && item.id === entry.id)),
+    );
+  };
+
   const handleNavigateSection = (sectionType: string) => {
     const el = document.getElementById(`section-${sectionType}`);
     if (el) {
@@ -243,11 +335,26 @@ function StorefrontApp() {
   };
 
   if (viewMode === 'admin') {
+    if (!authReady || !isAdmin) {
+      return (
+        <AdminAuthGate
+          config={config}
+          palette={palette}
+          authReady={authReady}
+          currentUser={authUser}
+          onSignInGoogle={handleSignInGoogle}
+          onSignOut={handleSignOut}
+          onBackToStore={() => navigateTo('store')}
+        />
+      );
+    }
+
     return (
       <AdminStudio
         config={config}
         products={products}
         orders={orders}
+        adminEntries={adminEntries}
         currentUser={authUser}
         isAdmin={isAdmin}
         publishing={publishing}
@@ -255,14 +362,13 @@ function StorefrontApp() {
         onUpdateConfig={handleUpdateConfig}
         onUpdateProducts={handleUpdateProducts}
         onUpdateOrderStatus={handleUpdateOrderStatus}
+        onAddAdminEmail={handleAddAdminEmail}
+        onRemoveAdminEntry={handleRemoveAdminEntry}
         onPublishCloud={handlePublishCloud}
         onResetDefaults={handleResetDefaults}
         onSignInGoogle={handleSignInGoogle}
         onSignOut={handleSignOut}
-        onCloseStudio={() => {
-          window.scrollTo(0, 0);
-          setViewMode('store');
-        }}
+        onCloseStudio={() => navigateTo('store')}
       />
     );
   }
@@ -280,15 +386,14 @@ function StorefrontApp() {
         config={config}
         palette={palette}
         cartCount={cartTotals.itemCount}
+        isAdmin={isAdmin}
+        onToggleTheme={handleToggleTheme}
         onOpenCart={() => setCartOpen(true)}
         onOpenTrackOrder={() => {
           setTrackOrderCode(orders[0]?.orderCode || '');
           setTrackOrderOpen(true);
         }}
-        onOpenAdmin={() => {
-          window.scrollTo(0, 0);
-          setViewMode('admin');
-        }}
+        onOpenAdmin={() => navigateTo('admin')}
         onNavigateSection={handleNavigateSection}
       />
 
@@ -298,6 +403,7 @@ function StorefrontApp() {
         palette={palette}
         onSelectProduct={(p) => setSelectedProduct(p)}
         onQuickAdd={handleQuickAdd}
+        onOpenAdmin={() => navigateTo('admin')}
       />
 
       <ProductDetailModal
@@ -318,7 +424,6 @@ function StorefrontApp() {
         onUpdateQty={(key, delta) => setCart((prev) => updateCartQuantity(prev, key, delta))}
         onRemoveItem={(key) => setCart((prev) => removeFromCart(prev, key))}
         onPlaceOrder={handlePlaceOrder}
-        onSignInGoogle={handleSignInGoogle}
         onTrackCreatedOrder={(code) => {
           setTrackOrderCode(code);
           setTrackOrderOpen(true);

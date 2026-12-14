@@ -22,18 +22,45 @@ import {
   OperationType,
 } from '../lib/firebase';
 import {
+  AdminAccessEntry,
   Order,
   OrderStatus,
   OrderStatusRecord,
   Product,
   StoreConfig,
 } from '../types/store';
-import { sanitizeConfigForSave, sanitizeProductForSave } from '../utils/storeLogic';
+import {
+  normalizeAdminEmail,
+  sanitizeConfigForSave,
+  sanitizeProductForSave,
+} from '../utils/storeLogic';
 
-const LS_CONFIG_KEY = 'koto_store_config_v1';
-const LS_PRODUCTS_KEY = 'koto_store_products_v1';
-const LS_ORDERS_KEY = 'koto_store_orders_v1';
+const LS_CONFIG_KEY = 'ghosts_style_config_v2';
+const LS_PRODUCTS_KEY = 'ghosts_style_products_v2';
+const LS_ORDERS_KEY = 'ghosts_style_orders_v2';
 const LS_CART_KEY = 'koto_store_cart_v1';
+const LS_THEME_KEY = 'ghosts_style_theme_v1';
+
+export function loadThemeOverride(): 'dark' | 'light' | null {
+  try {
+    const val = localStorage.getItem(LS_THEME_KEY);
+    return val === 'dark' || val === 'light' ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveThemeOverride(mode: 'dark' | 'light' | null): void {
+  try {
+    if (!mode) {
+      localStorage.removeItem(LS_THEME_KEY);
+    } else {
+      localStorage.setItem(LS_THEME_KEY, mode);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export function loadLocalConfig(): StoreConfig {
   try {
@@ -115,14 +142,98 @@ export function saveLocalCart(serialized: string): void {
   }
 }
 
-export async function checkIsAdminUser(uid: string | undefined, email: string | null | undefined, emailVerified: boolean | undefined): Promise<boolean> {
+export async function checkIsAdminUser(
+  uid: string | undefined,
+  email: string | null | undefined,
+  emailVerified: boolean | undefined,
+): Promise<boolean> {
   if (!uid || !emailVerified) return false;
-  if (email === ADMIN_EMAIL) return true;
+  const normalizedEmail = email ? normalizeAdminEmail(email) : '';
+  if (normalizedEmail && normalizedEmail === normalizeAdminEmail(ADMIN_EMAIL)) {
+    return true;
+  }
   try {
-    const snap = await getDoc(doc(db, 'admins', uid));
-    return snap.exists();
+    const uidSnap = await getDoc(doc(db, 'admins', uid));
+    if (uidSnap.exists()) return true;
+    if (normalizedEmail) {
+      const emailSnap = await getDoc(doc(db, 'adminEmails', normalizedEmail));
+      if (emailSnap.exists()) return true;
+    }
+    return false;
   } catch {
     return false;
+  }
+}
+
+export async function fetchAdminEntriesFromCloud(): Promise<AdminAccessEntry[]> {
+  const entries: AdminAccessEntry[] = [];
+  try {
+    const emailSnap = await getDocs(query(collection(db, 'adminEmails'), limit(50)));
+    emailSnap.docs.forEach((d) => {
+      const data = d.data();
+      const ts = data.addedAt?.toDate ? data.addedAt.toDate() : new Date();
+      entries.push({
+        id: d.id,
+        email: String(data.email || d.id),
+        addedByEmail: data.addedByEmail ? String(data.addedByEmail) : undefined,
+        addedAtIso: ts.toISOString(),
+        kind: 'email',
+      });
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'adminEmails');
+  }
+
+  try {
+    const uidSnap = await getDocs(query(collection(db, 'admins'), limit(50)));
+    uidSnap.docs.forEach((d) => {
+      const data = d.data();
+      const ts = data.addedAt?.toDate ? data.addedAt.toDate() : new Date();
+      entries.push({
+        id: d.id,
+        email: String(data.email || d.id),
+        addedAtIso: ts.toISOString(),
+        kind: 'uid',
+      });
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'admins');
+  }
+
+  return entries.sort((a, b) => b.addedAtIso.localeCompare(a.addedAtIso));
+}
+
+export async function addAdminEmailToCloud(rawEmail: string): Promise<AdminAccessEntry> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign in as an administrator first.');
+  const normalized = normalizeAdminEmail(rawEmail);
+  const path = `adminEmails/${normalized}`;
+  try {
+    await setDoc(doc(db, 'adminEmails', normalized), {
+      email: normalized,
+      addedBy: uid,
+      addedByEmail: auth.currentUser?.email || ADMIN_EMAIL,
+      addedAt: serverTimestamp(),
+    });
+    return {
+      id: normalized,
+      email: normalized,
+      addedByEmail: auth.currentUser?.email || ADMIN_EMAIL,
+      addedAtIso: new Date().toISOString(),
+      kind: 'email',
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function removeAdminEntryFromCloud(entry: AdminAccessEntry): Promise<void> {
+  if (entry.kind === 'owner') return;
+  const colName = entry.kind === 'email' ? 'adminEmails' : 'admins';
+  try {
+    await deleteDoc(doc(db, colName, entry.id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${colName}/${entry.id}`);
   }
 }
 
@@ -241,8 +352,7 @@ export async function deleteProductFromCloud(productId: string): Promise<void> {
 }
 
 export async function placeCloudOrder(order: Order): Promise<void> {
-  const uid = auth.currentUser?.uid;
-  if (!uid) throw new Error('Sign in required for cloud order.');
+  const uid = auth.currentUser?.uid || 'guest';
   const batch = writeBatch(db);
   const orderRef = doc(db, 'orders', order.id);
   const statusRef = doc(db, 'orderStatus', order.orderCode);
@@ -253,11 +363,13 @@ export async function placeCloudOrder(order: Order): Promise<void> {
     orderCode: order.orderCode,
     customerUid: uid,
     customerName: order.customerName,
-    customerEmail: order.customerEmail,
+    customerPhone: order.customerPhone,
+    wilayaCode: order.wilayaCode,
+    wilayaName: order.wilayaName,
+    commune: order.commune,
+    deliveryType: order.deliveryType,
     shippingAddress: order.shippingAddress,
-    city: order.city,
-    postalCode: order.postalCode,
-    paymentMethod: order.paymentMethod,
+    paymentMethod: 'cod',
     items: order.items,
     subtotal: order.subtotal,
     shippingCost: order.shippingCost,
@@ -294,11 +406,13 @@ export async function fetchOrdersForAdmin(): Promise<Order[]> {
         orderCode: String(data.orderCode || ''),
         customerUid: String(data.customerUid || ''),
         customerName: String(data.customerName || ''),
-        customerEmail: String(data.customerEmail || ''),
+        customerPhone: String(data.customerPhone || data.customerEmail || ''),
+        wilayaCode: String(data.wilayaCode || '16'),
+        wilayaName: String(data.wilayaName || data.city || 'Alger'),
+        commune: String(data.commune || ''),
+        deliveryType: data.deliveryType === 'stop_desk' ? 'stop_desk' : 'home',
         shippingAddress: String(data.shippingAddress || ''),
-        city: String(data.city || ''),
-        postalCode: String(data.postalCode || ''),
-        paymentMethod: data.paymentMethod === 'card_demo' ? 'card_demo' : 'cod',
+        paymentMethod: 'cod',
         items: Array.isArray(data.items) ? data.items : [],
         subtotal: Number(data.subtotal || 0),
         shippingCost: Number(data.shippingCost || 0),
@@ -329,11 +443,13 @@ export async function fetchCustomerOrders(uid: string): Promise<Order[]> {
         orderCode: String(data.orderCode || ''),
         customerUid: String(data.customerUid || ''),
         customerName: String(data.customerName || ''),
-        customerEmail: String(data.customerEmail || ''),
+        customerPhone: String(data.customerPhone || data.customerEmail || ''),
+        wilayaCode: String(data.wilayaCode || '16'),
+        wilayaName: String(data.wilayaName || data.city || 'Alger'),
+        commune: String(data.commune || ''),
+        deliveryType: data.deliveryType === 'stop_desk' ? 'stop_desk' : 'home',
         shippingAddress: String(data.shippingAddress || ''),
-        city: String(data.city || ''),
-        postalCode: String(data.postalCode || ''),
-        paymentMethod: data.paymentMethod === 'card_demo' ? 'card_demo' : 'cod',
+        paymentMethod: 'cod',
         items: Array.isArray(data.items) ? data.items : [],
         subtotal: Number(data.subtotal || 0),
         shippingCost: Number(data.shippingCost || 0),

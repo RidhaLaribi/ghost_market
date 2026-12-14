@@ -3,14 +3,19 @@ import assert from 'node:assert/strict';
 import {
   addToCart,
   calculateCartTotals,
+  calculateCheckoutTotals,
   createCustomSection,
   filterAndSortProducts,
+  formatCurrency,
   moveSection,
+  normalizeAdminEmail,
   removeFromCart,
   sanitizeConfigForSave,
   sanitizeProductForSave,
   toggleSectionVisibility,
   updateCartQuantity,
+  validateAdminEmailInput,
+  validateAlgerianPhone,
   validateCheckoutInput,
 } from './storeLogic';
 import { DEFAULT_PRODUCTS, DEFAULT_STORE_CONFIG } from '../data/defaultStore';
@@ -26,20 +31,26 @@ test('addToCart merges identical product + color + size and separates different 
   assert.equal(cart[1].quantity, 1);
 });
 
-test('calculateCartTotals applies shipping under $120 and free shipping at or above $120', () => {
-  const prod = DEFAULT_PRODUCTS[0]; // $58
-  const oneTee = addToCart([], prod, 'Chalk White', '#F3F2EE', 'M', 1);
-  const t1 = calculateCartTotals(oneTee);
-  assert.equal(t1.subtotal, 58);
-  assert.equal(t1.shippingCost, 12);
-  assert.equal(t1.total, 70);
-  assert.equal(t1.freeShippingRemaining, 62);
+test('calculateCheckoutTotals applies dynamic Wilaya & DeliveryType shipping in DA and free shipping at 15,000 DA', () => {
+  const prod = DEFAULT_PRODUCTS[1]; // Monolith Box-Fit Tee — 6,200 DA
+  const oneTee = addToCart([], prod, 'Obsidian', '#1E1F22', 'M', 1);
 
-  const threeTees = updateCartQuantity(oneTee, oneTee[0].key, 2); // 3 * 58 = 174
+  const algerHome = calculateCheckoutTotals(oneTee, '16', 'home');
+  assert.equal(algerHome.subtotal, 6200);
+  assert.equal(algerHome.shippingCost, 600);
+  assert.equal(algerHome.total, 6800);
+  assert.equal(formatCurrency(algerHome.total), '6,800 DA');
+
+  const algerDesk = calculateCheckoutTotals(oneTee, '16', 'stop_desk');
+  assert.equal(algerDesk.shippingCost, 400);
+  assert.equal(algerDesk.shippingCost < algerHome.shippingCost, true);
+  assert.equal(algerDesk.total, 6600);
+
+  const threeTees = updateCartQuantity(oneTee, oneTee[0].key, 2); // 3 * 6,200 = 18,600 DA
   const t2 = calculateCartTotals(threeTees);
-  assert.equal(t2.subtotal, 174);
+  assert.equal(t2.subtotal, 18600);
   assert.equal(t2.shippingCost, 0);
-  assert.equal(t2.total, 174);
+  assert.equal(t2.total, 18600);
   assert.equal(t2.freeShippingRemaining, 0);
 
   const emptied = removeFromCart(threeTees, threeTees[0].key);
@@ -69,26 +80,45 @@ test('moveSection and toggleSectionVisibility reorder and hide sections cleanly'
   assert.equal(added.length, initial.length + 1);
 });
 
-test('validateCheckoutInput catches invalid inputs and accepts complete input', () => {
+test('validateAlgerianPhone and validateCheckoutInput enforce Algerian phone and delivery rules', () => {
+  assert.equal(validateAlgerianPhone('05 55 12 34 56').valid, true);
+  assert.equal(validateAlgerianPhone('555123456').normalized, '+213 555 12 34 56');
+  assert.equal(validateAlgerianPhone('12345').valid, false);
+
   assert.ok(
     validateCheckoutInput({
       customerName: 'A',
-      customerEmail: 'bad-email',
-      shippingAddress: '12',
-      city: 'NY',
-      postalCode: '10001',
-      paymentMethod: 'cod',
+      customerPhone: '123',
+      wilayaCode: '16',
+      commune: 'Alger Centre',
+      deliveryType: 'home',
+      streetAddress: '12',
+      stopDeskOffice: '',
     }),
   );
 
   assert.equal(
     validateCheckoutInput({
-      customerName: 'Rida Laribi',
-      customerEmail: 'rida@example.com',
-      shippingAddress: '450 Mercer Street, Apt 4B',
-      city: 'New York',
-      postalCode: '10013',
-      paymentMethod: 'card_demo',
+      customerName: 'Mohamed Amine',
+      customerPhone: '05 55 12 34 56',
+      wilayaCode: '16',
+      commune: 'Bab Ezzouar',
+      deliveryType: 'home',
+      streetAddress: 'Cité 1200 Logements, Bâtiment B',
+      stopDeskOffice: '',
+    }),
+    null,
+  );
+
+  assert.equal(
+    validateCheckoutInput({
+      customerName: 'Mohamed Amine',
+      customerPhone: '+213 661 22 33 44',
+      wilayaCode: '31',
+      commune: 'Oran',
+      deliveryType: 'stop_desk',
+      streetAddress: '',
+      stopDeskOffice: 'Yalidine — Oran Canastel / USTO',
     }),
     null,
   );
@@ -105,8 +135,8 @@ test('sanitizeConfigForSave and sanitizeProductForSave enforce blueprint bounds'
     })),
   };
   const cleanConfig = sanitizeConfigForSave(badConfig);
-  assert.equal(cleanConfig.brandName, 'Koto Apparel');
-  assert.equal(cleanConfig.accentColor, '#1D4ED8');
+  assert.equal(cleanConfig.brandName, 'Ghosts Style');
+  assert.equal(cleanConfig.accentColor, '#2563EB');
   assert.equal(cleanConfig.sections.length, 10);
 
   const cleanProd = sanitizeProductForSave({
@@ -116,4 +146,19 @@ test('sanitizeConfigForSave and sanitizeProductForSave enforce blueprint bounds'
   });
   assert.equal(cleanProd.price, 0);
   assert.equal(cleanProd.title, 'Untitled T-Shirt');
+});
+
+test('normalizeAdminEmail and validateAdminEmailInput enforce valid, unique admin emails', () => {
+  assert.equal(normalizeAdminEmail('  Teammate@Gmail.com '), 'teammate@gmail.com');
+  assert.ok(validateAdminEmailInput('bad-email', 'ridalaribi26@gmail.com', []));
+  assert.ok(
+    validateAdminEmailInput('RIDALARIBI26@gmail.com', 'ridalaribi26@gmail.com', []),
+  );
+  assert.ok(
+    validateAdminEmailInput('alice@gmail.com', 'ridalaribi26@gmail.com', ['Alice@gmail.com']),
+  );
+  assert.equal(
+    validateAdminEmailInput('new.admin@gmail.com', 'ridalaribi26@gmail.com', ['alice@gmail.com']),
+    null,
+  );
 });

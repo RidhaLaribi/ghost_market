@@ -9,7 +9,8 @@ export type CardAspect = '4:3' | '3:4' | '1:1';
 export type SectionType = 'hero' | 'catalog' | 'craft' | 'banner' | 'pillars';
 export type SectionLayout = 'split' | 'centered' | 'reverse';
 export type OrderStatus = 'Pending' | 'Preparing' | 'Shipped' | 'Delivered';
-export type PaymentMethod = 'cod' | 'card_demo';
+export type PaymentMethod = 'cod';
+export type DeliveryType = 'home' | 'stop_desk';
 
 export interface StoreSection {
   id: string;
@@ -94,10 +95,12 @@ export interface Order {
   orderCode: string;
   customerUid: string;
   customerName: string;
-  customerEmail: string;
+  customerPhone: string;
+  wilayaCode: string;
+  wilayaName: string;
+  commune: string;
+  deliveryType: DeliveryType;
   shippingAddress: string;
-  city: string;
-  postalCode: string;
   paymentMethod: PaymentMethod;
   items: OrderItem[];
   subtotal: number;
@@ -114,4 +117,12 @@ export interface OrderStatusRecord {
   itemCount: number;
   total: number;
   updatedAtIso: string;
+}
+
+export interface AdminAccessEntry {
+  id: string;
+  email: string;
+  addedByEmail?: string;
+  addedAtIso: string;
+  kind: 'owner' | 'email' | 'uid';
 }
