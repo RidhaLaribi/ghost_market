@@ -1,0 +1,6 @@
+{
+  "name": "Koto Apparel",
+  "description": "Heavyweight T-shirt e-commerce storefront with a live visual admin builder for customizing images, catalog, theme, and page structure.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

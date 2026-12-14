@@ -1,0 +1,117 @@
+{
+  "entities": {
+    "StoreConfig": {
+      "title": "StoreConfig",
+      "description": "Global storefront branding, theme palette, typography, grid layout, and ordered page sections.",
+      "type": "object",
+      "properties": {
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "promoEnabled": { "type": "boolean" },
+        "promoText": { "type": "string", "minLength": 0, "maxLength": 140 },
+        "accentColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "surfaceMode": { "type": "string", "enum": ["chalk", "paper", "slate", "charcoal"] },
+        "headingFont": { "type": "string", "enum": ["Plus Jakarta Sans", "Playfair Display", "Oswald", "Bricolage Grotesque"] },
+        "borderRadius": { "type": "string", "enum": ["sharp", "subtle", "soft"] },
+        "gridColumns": { "type": "number" },
+        "cardAspect": { "type": "string", "enum": ["4:3", "3:4", "1:1"] },
+        "footerNote": { "type": "string", "minLength": 0, "maxLength": 180 },
+        "sections": { "type": "array", "description": "Ordered storefront sections (max 10)." },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["brandName", "promoEnabled", "promoText", "accentColor", "surfaceMode", "headingFont", "borderRadius", "gridColumns", "cardAspect", "footerNote", "sections", "updatedAt", "updatedBy"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "T-shirt product item in the store catalog.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 90 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "price": { "type": "number" },
+        "compareAtPrice": { "type": "number" },
+        "fabricWeight": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "fit": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "badge": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "imageUrl": { "type": "string", "minLength": 1, "maxLength": 250000 },
+        "secondaryImageUrl": { "type": "string", "minLength": 0, "maxLength": 250000 },
+        "colors": { "type": "array" },
+        "sizes": { "type": "array" },
+        "stock": { "type": "number" },
+        "featured": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "price", "compareAtPrice", "fabricWeight", "fit", "description", "badge", "imageUrl", "secondaryImageUrl", "colors", "sizes", "stock", "featured", "sortOrder", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Private customer order record containing shipping PII.",
+      "type": "object",
+      "properties": {
+        "orderCode": { "type": "string", "pattern": "^KT-[0-9]{4,8}$" },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "customerEmail": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "shippingAddress": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "postalCode": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "paymentMethod": { "type": "string", "enum": ["cod", "card_demo"] },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "shippingCost": { "type": "number" },
+        "total": { "type": "number" },
+        "status": { "type": "string", "enum": ["Pending", "Preparing", "Shipped", "Delivered"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderCode", "customerUid", "customerName", "customerEmail", "shippingAddress", "city", "postalCode", "paymentMethod", "items", "subtotal", "shippingCost", "total", "status", "createdAt", "updatedAt"]
+    },
+    "OrderStatus": {
+      "title": "OrderStatus",
+      "description": "Public non-PII order status lookup projection keyed by orderCode.",
+      "type": "object",
+      "properties": {
+        "orderCode": { "type": "string", "pattern": "^KT-[0-9]{4,8}$" },
+        "status": { "type": "string", "enum": ["Pending", "Preparing", "Shipped", "Delivered"] },
+        "itemCount": { "type": "number" },
+        "total": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderCode", "status", "itemCount", "total", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Allowlisted store administrator UID record.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 120 },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "addedAt"]
+    }
+  },
+  "firestore": {
+    "/storeConfig/{configId}": {
+      "schema": { "$ref": "#/entities/StoreConfig" },
+      "description": "Storefront configuration document (main)."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "T-shirt catalog products."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders containing shipping PII."
+    },
+    "/orderStatus/{orderCode}": {
+      "schema": { "$ref": "#/entities/OrderStatus" },
+      "description": "Public non-PII order tracking statuses."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Registered admin user documents."
+    }
+  }
+}
