@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { AdminAuthGate } from './components/AdminAuthGate';
 import { AdminStudio } from './components/AdminStudio';
@@ -11,12 +11,18 @@ import { TrackOrderModal } from './components/TrackOrderModal';
 import { DEFAULT_PRODUCTS, DEFAULT_STORE_CONFIG } from './data/defaultStore';
 import { auth, googleProvider } from './lib/firebase';
 import {
+  getLanguageMeta,
+  getUiStrings,
+  localizeConfig,
+} from './i18n/translations';
+import {
   addAdminEmailToCloud,
   checkIsAdminUser,
   fetchAdminEntriesFromCloud,
   fetchCustomerOrders,
   fetchOrdersForAdmin,
   fetchStorefrontFromCloud,
+  loadLanguagePreference,
   loadLocalCart,
   loadLocalConfig,
   loadLocalOrders,
@@ -26,15 +32,18 @@ import {
   publishProductsToCloud,
   publishStoreConfigToCloud,
   removeAdminEntryFromCloud,
+  saveLanguagePreference,
   saveLocalCart,
   saveLocalConfig,
   saveLocalOrders,
   saveLocalProducts,
   saveThemeOverride,
+  subscribeStorefrontFromCloud,
   updateOrderStatusInCloud,
 } from './services/storeService';
 import {
   AdminAccessEntry,
+  AppLanguage,
   CartItem,
   Order,
   OrderStatus,
@@ -86,8 +95,18 @@ function StorefrontApp() {
   const [themeOverride, setThemeOverride] = useState<'dark' | 'light' | null>(() =>
     loadThemeOverride(),
   );
+  const [language, setLanguage] = useState<AppLanguage>(() => loadLanguagePreference());
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const hasUnsavedChangesRef = useRef(false);
   const [publishing, setPublishing] = useState(false);
-  const [publishMessage, setPublishMessage] = useState<string | null>(null);
+  const [publishStatus, setPublishStatus] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    hasUnsavedChangesRef.current = hasUnsavedChanges;
+  }, [hasUnsavedChanges]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -111,17 +130,20 @@ function StorefrontApp() {
     saveLocalCart(JSON.stringify(cart));
   }, [cart]);
 
-  // Sync document title with admin brandName
+  // Sync document dir, lang, and title with active language & brandName
   useEffect(() => {
-    document.title = `${config.brandName} — Heavyweight T-Shirt Atelier`;
-  }, [config.brandName]);
+    const meta = getLanguageMeta(language);
+    document.documentElement.dir = viewMode === 'admin' && isAdmin ? 'ltr' : meta.dir;
+    document.documentElement.lang = meta.htmlLang;
+    document.title = `${config.brandName} — ${getUiStrings(language).pageTagline}`;
+  }, [config.brandName, language, viewMode, isAdmin]);
 
-  // Initial public storefront load from Firestore (gracefully keeps local/default if empty)
+  // Live storefront hydration & real-time cloud sync for all visitors
   useEffect(() => {
     let active = true;
     fetchStorefrontFromCloud()
       .then(({ config: cloudConfig, products: cloudProducts }) => {
-        if (!active) return;
+        if (!active || hasUnsavedChangesRef.current) return;
         if (cloudConfig) {
           setConfig(cloudConfig);
           saveLocalConfig(cloudConfig);
@@ -134,8 +156,23 @@ function StorefrontApp() {
       .catch(() => {
         // Keep local/default storefront state cleanly
       });
+
+    const unsub = subscribeStorefrontFromCloud(
+      (cloudConfig) => {
+        if (!active || hasUnsavedChangesRef.current) return;
+        setConfig(cloudConfig);
+        saveLocalConfig(cloudConfig);
+      },
+      (cloudProducts) => {
+        if (!active || hasUnsavedChangesRef.current) return;
+        setProducts(cloudProducts);
+        saveLocalProducts(cloudProducts);
+      },
+    );
+
     return () => {
       active = false;
+      unsub();
     };
   }, []);
 
@@ -209,6 +246,16 @@ function StorefrontApp() {
     document.documentElement.style.colorScheme = palette.isDark ? 'dark' : 'light';
   }, [palette.isDark]);
 
+  const localizedConfig = useMemo(
+    () => localizeConfig(config, language),
+    [config, language],
+  );
+
+  const handleChangeLanguage = (nextLang: AppLanguage) => {
+    setLanguage(nextLang);
+    saveLanguagePreference(nextLang);
+  };
+
   const handleToggleTheme = () => {
     const nextOverride: 'dark' | 'light' = palette.isDark ? 'light' : 'dark';
     setThemeOverride(nextOverride);
@@ -222,7 +269,9 @@ function StorefrontApp() {
     }
     setConfig(next);
     saveLocalConfig(next);
-    setPublishMessage(null);
+    hasUnsavedChangesRef.current = true;
+    setHasUnsavedChanges(true);
+    setPublishStatus(null);
   };
 
   const handleUpdateProducts = (next: Product[], deletedId?: string) => {
@@ -233,7 +282,9 @@ function StorefrontApp() {
         prev.includes(deletedId) ? prev : [...prev, deletedId],
       );
     }
-    setPublishMessage(null);
+    hasUnsavedChangesRef.current = true;
+    setHasUnsavedChanges(true);
+    setPublishStatus(null);
   };
 
   const handleSignInGoogle = async () => {
@@ -251,24 +302,42 @@ function StorefrontApp() {
   const handlePublishCloud = async () => {
     if (!isAdmin) return;
     setPublishing(true);
-    setPublishMessage(null);
+    setPublishStatus(null);
     try {
       await publishStoreConfigToCloud(config);
       await publishProductsToCloud(products, deletedProductIds);
       setDeletedProductIds([]);
-      setPublishMessage('Published live');
-      setTimeout(() => setPublishMessage(null), 3500);
+      hasUnsavedChangesRef.current = false;
+      setHasUnsavedChanges(false);
+      setPublishStatus({
+        type: 'success',
+        message: 'Saved & live for all visitors',
+      });
+      setTimeout(() => {
+        setPublishStatus((prev) => (prev?.type === 'success' ? null : prev));
+      }, 4500);
+    } catch {
+      setPublishStatus({
+        type: 'error',
+        message: 'Failed to publish to cloud. Check your internet connection and admin sign-in, then try again.',
+      });
     } finally {
       setPublishing(false);
     }
   };
 
   const handleResetDefaults = () => {
+    const extraProductIds = products
+      .filter((p) => !DEFAULT_PRODUCTS.some((dp) => dp.id === p.id))
+      .map((p) => p.id);
     setConfig(DEFAULT_STORE_CONFIG);
     setProducts(DEFAULT_PRODUCTS);
     saveLocalConfig(DEFAULT_STORE_CONFIG);
     saveLocalProducts(DEFAULT_PRODUCTS);
-    setPublishMessage(null);
+    setDeletedProductIds((prev) => Array.from(new Set([...prev, ...extraProductIds])));
+    hasUnsavedChangesRef.current = true;
+    setHasUnsavedChanges(true);
+    setPublishStatus(null);
   };
 
   const handleAddToCart = (
@@ -338,8 +407,9 @@ function StorefrontApp() {
     if (!authReady || !isAdmin) {
       return (
         <AdminAuthGate
-          config={config}
+          config={localizedConfig}
           palette={palette}
+          language={language}
           authReady={authReady}
           currentUser={authUser}
           onSignInGoogle={handleSignInGoogle}
@@ -357,8 +427,9 @@ function StorefrontApp() {
         adminEntries={adminEntries}
         currentUser={authUser}
         isAdmin={isAdmin}
+        hasUnsavedChanges={hasUnsavedChanges}
         publishing={publishing}
-        publishMessage={publishMessage}
+        publishStatus={publishStatus}
         onUpdateConfig={handleUpdateConfig}
         onUpdateProducts={handleUpdateProducts}
         onUpdateOrderStatus={handleUpdateOrderStatus}
@@ -383,10 +454,12 @@ function StorefrontApp() {
       }}
     >
       <StoreHeader
-        config={config}
+        config={localizedConfig}
         palette={palette}
+        language={language}
         cartCount={cartTotals.itemCount}
         isAdmin={isAdmin}
+        onChangeLanguage={handleChangeLanguage}
         onToggleTheme={handleToggleTheme}
         onOpenCart={() => setCartOpen(true)}
         onOpenTrackOrder={() => {
@@ -398,9 +471,10 @@ function StorefrontApp() {
       />
 
       <StorefrontView
-        config={config}
+        config={localizedConfig}
         products={products}
         palette={palette}
+        language={language}
         onSelectProduct={(p) => setSelectedProduct(p)}
         onQuickAdd={handleQuickAdd}
         onOpenAdmin={() => navigateTo('admin')}
@@ -408,8 +482,9 @@ function StorefrontApp() {
 
       <ProductDetailModal
         product={selectedProduct}
-        config={config}
+        config={localizedConfig}
         palette={palette}
+        language={language}
         onClose={() => setSelectedProduct(null)}
         onAddToCart={handleAddToCart}
       />
@@ -417,8 +492,9 @@ function StorefrontApp() {
       <CartDrawer
         open={cartOpen}
         cart={cart}
-        config={config}
+        config={localizedConfig}
         palette={palette}
+        language={language}
         currentUser={authUser}
         onClose={() => setCartOpen(false)}
         onUpdateQty={(key, delta) => setCart((prev) => updateCartQuantity(prev, key, delta))}
@@ -434,8 +510,9 @@ function StorefrontApp() {
         open={trackOrderOpen}
         initialOrderCode={trackOrderCode}
         recentOrders={orders}
-        config={config}
+        config={localizedConfig}
         palette={palette}
+        language={language}
         onClose={() => setTrackOrderOpen(false)}
       />
     </div>

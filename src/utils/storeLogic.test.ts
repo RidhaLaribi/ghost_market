@@ -162,3 +162,117 @@ test('normalizeAdminEmail and validateAdminEmailInput enforce valid, unique admi
     null,
   );
 });
+
+test('i18n defaults to Algerian Darija and translates UI, currency, products, and checkout errors across dz, ar, and en', async () => {
+  const {
+    DEFAULT_LANGUAGE,
+    getLanguageMeta,
+    getUiStrings,
+    localizeConfig,
+    localizeProduct,
+    translateCategory,
+  } = await import('../i18n/translations');
+
+  assert.equal(DEFAULT_LANGUAGE, 'dz');
+  assert.equal(getLanguageMeta('dz').dir, 'rtl');
+  assert.equal(getLanguageMeta('ar').dir, 'rtl');
+  assert.equal(getLanguageMeta('en').dir, 'ltr');
+
+  assert.equal(formatCurrency(6200, 'dz'), '6,200 دج');
+  assert.equal(formatCurrency(6200, 'ar'), '6,200 دج');
+  assert.equal(formatCurrency(6200, 'en'), '6,200 DA');
+
+  const dzStrings = getUiStrings('dz');
+  const arStrings = getUiStrings('ar');
+  const enStrings = getUiStrings('en');
+  assert.notEqual(dzStrings.addToBag, arStrings.addToBag);
+  assert.notEqual(dzStrings.homeDelivery, enStrings.homeDelivery);
+
+  assert.equal(translateCategory('Oversized', 'dz'), 'أوفرسايز');
+  assert.equal(translateCategory('Oversized', 'ar'), 'قصة واسعة');
+  assert.equal(translateCategory('Oversized', 'en'), 'Oversized');
+
+  const dzConfig = localizeConfig(DEFAULT_STORE_CONFIG, 'dz');
+  assert.notEqual(dzConfig.sections[0].title, DEFAULT_STORE_CONFIG.sections[0].title);
+
+  // Admin-customized product title must be preserved across languages
+  const customProduct = { ...DEFAULT_PRODUCTS[0], title: 'Custom Drop #99' };
+  assert.equal(localizeProduct(customProduct, 'dz').title, 'Custom Drop #99');
+  assert.notEqual(localizeProduct(DEFAULT_PRODUCTS[0], 'dz').title, DEFAULT_PRODUCTS[0].title);
+
+  const dzError = validateCheckoutInput(
+    {
+      customerName: 'A',
+      customerPhone: '123',
+      wilayaCode: '16',
+      commune: 'Alger Centre',
+      deliveryType: 'home',
+      streetAddress: '12',
+      stopDeskOffice: '',
+    },
+    'dz',
+  );
+  assert.equal(dzError, dzStrings.errEnterFullName);
+});
+
+test('admin single-language edits appear across all languages and custom per-language edits resolve independently', async () => {
+  const { localizeConfig, localizeProduct } = await import('../i18n/translations');
+
+  // 1. Editing ONLY Darija on a default product shows that edit on dz, ar, AND en
+  const singleLangProduct = sanitizeProductForSave({
+    ...DEFAULT_PRODUCTS[0],
+    translations: {
+      dz: { title: 'تريكو الشتاء الجديد' },
+    },
+  });
+  assert.equal(localizeProduct(singleLangProduct, 'dz').title, 'تريكو الشتاء الجديد');
+  assert.equal(localizeProduct(singleLangProduct, 'ar').title, 'تريكو الشتاء الجديد');
+  assert.equal(localizeProduct(singleLangProduct, 'en').title, 'تريكو الشتاء الجديد');
+
+  // Unedited fields on that same product still keep their per-language built-in translations
+  assert.notEqual(
+    localizeProduct(singleLangProduct, 'dz').description,
+    localizeProduct(singleLangProduct, 'en').description,
+  );
+
+  // 2. Editing ONLY English on a default product shows that edit on dz, ar, AND en
+  const englishOnlyProduct = sanitizeProductForSave({
+    ...DEFAULT_PRODUCTS[1],
+    translations: {
+      en: { badge: 'VIP Drop' },
+    },
+  });
+  assert.equal(localizeProduct(englishOnlyProduct, 'en').badge, 'VIP Drop');
+  assert.equal(localizeProduct(englishOnlyProduct, 'dz').badge, 'VIP Drop');
+  assert.equal(localizeProduct(englishOnlyProduct, 'ar').badge, 'VIP Drop');
+
+  // 3. Editing multiple languages independently resolves each language accurately
+  const multiLangConfig = sanitizeConfigForSave({
+    ...DEFAULT_STORE_CONFIG,
+    translations: {
+      dz: { promoText: 'توصيل باطل في دزاير' },
+      ar: { promoText: 'شحن مجاني في الجزائر' },
+      en: { promoText: 'Free shipping in Algeria' },
+    },
+    sections: DEFAULT_STORE_CONFIG.sections.map((s) =>
+      s.id === 'sec-hero'
+        ? {
+            ...s,
+            translations: {
+              ar: { title: 'تشكيلة الشتاء الفاخرة' },
+            },
+          }
+        : s,
+    ),
+  });
+  assert.equal(localizeConfig(multiLangConfig, 'dz').promoText, 'توصيل باطل في دزاير');
+  assert.equal(localizeConfig(multiLangConfig, 'ar').promoText, 'شحن مجاني في الجزائر');
+  assert.equal(localizeConfig(multiLangConfig, 'en').promoText, 'Free shipping in Algeria');
+
+  // Section edited only in Arabic shows Arabic edit in Darija and English as well
+  assert.equal(localizeConfig(multiLangConfig, 'dz').sections[0].title, 'تشكيلة الشتاء الفاخرة');
+  assert.equal(localizeConfig(multiLangConfig, 'ar').sections[0].title, 'تشكيلة الشتاء الفاخرة');
+  assert.equal(localizeConfig(multiLangConfig, 'en').sections[0].title, 'تشكيلة الشتاء الفاخرة');
+});
+
+

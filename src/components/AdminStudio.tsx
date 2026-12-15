@@ -8,6 +8,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Globe,
   LogIn,
   LogOut,
   Monitor,
@@ -18,19 +19,33 @@ import {
   Trash2,
   UserPlus,
 } from 'lucide-react';
+import {
+  DEFAULT_LANGUAGE,
+  getFieldEditState,
+  getInheritedSourceLanguage,
+  isRtlLanguage,
+  LANGUAGE_OPTIONS,
+  localizeConfig,
+  localizeProduct,
+  localizeSection,
+} from '../i18n/translations';
 import { ADMIN_EMAIL } from '../lib/firebase';
 import {
   AdminAccessEntry,
+  AppLanguage,
   BorderRadius,
   CardAspect,
   HeadingFont,
   Order,
   OrderStatus,
   Product,
+  ProductTranslation,
   SectionLayout,
   SectionType,
   StoreConfig,
+  StoreConfigTranslation,
   StoreSection,
+  StoreSectionTranslation,
   SurfaceMode,
 } from '../types/store';
 import {
@@ -53,8 +68,9 @@ interface AdminStudioProps {
   adminEntries: AdminAccessEntry[];
   currentUser: { uid: string; email: string | null; emailVerified: boolean } | null;
   isAdmin: boolean;
+  hasUnsavedChanges: boolean;
   publishing: boolean;
-  publishMessage: string | null;
+  publishStatus: { type: 'success' | 'error'; message: string } | null;
   onUpdateConfig: (next: StoreConfig) => void;
   onUpdateProducts: (next: Product[], deletedId?: string) => void;
   onUpdateOrderStatus: (order: Order, nextStatus: OrderStatus) => Promise<void>;
@@ -86,8 +102,9 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
   adminEntries,
   currentUser,
   isAdmin,
+  hasUnsavedChanges,
   publishing,
-  publishMessage,
+  publishStatus,
   onUpdateConfig,
   onUpdateProducts,
   onUpdateOrderStatus,
@@ -117,10 +134,48 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
     message: string;
   } | null>(null);
   const [confirmRemoveAdminKey, setConfirmRemoveAdminKey] = useState<string | null>(null);
+  const [adminEditLang, setAdminEditLang] = useState<AppLanguage>(DEFAULT_LANGUAGE);
 
   const previewPalette = getThemePalette(config.surfaceMode);
   const editingProduct = products.find((p) => p.id === editingProductId) || null;
   const selectedSection = config.sections.find((s) => s.id === selectedSectionId) || null;
+  const editDir = isRtlLanguage(adminEditLang) ? 'rtl' : 'ltr';
+  const localizedConfigForPreview = localizeConfig(config, adminEditLang);
+  const localizedSelectedSection = selectedSection
+    ? localizeSection(selectedSection, adminEditLang)
+    : null;
+  const localizedEditingProduct = editingProduct
+    ? localizeProduct(editingProduct, adminEditLang)
+    : null;
+
+  const getLangName = (code: AppLanguage) =>
+    LANGUAGE_OPTIONS.find((opt) => opt.code === code)?.label || code.toUpperCase();
+
+  const renderFieldStatus = (
+    translations: Partial<Record<AppLanguage, Record<string, unknown>>> | undefined,
+    field: string,
+  ) => {
+    const state = getFieldEditState(translations, adminEditLang, field);
+    if (state === 'inherited') {
+      const src = getInheritedSourceLanguage(translations, adminEditLang, field);
+      return (
+        <span className="text-[10px] font-normal text-blue-700">
+          {src ? `From ${getLangName(src)}` : 'Shared'}
+        </span>
+      );
+    }
+    if (state === 'edited') {
+      const otherEdited = LANGUAGE_OPTIONS.some(
+        (opt) => opt.code !== adminEditLang && translations?.[opt.code]?.[field] !== undefined,
+      );
+      return (
+        <span className="text-[10px] font-normal text-neutral-500">
+          {otherEdited ? 'Custom' : 'Shown in all languages'}
+        </span>
+      );
+    }
+    return null;
+  };
 
   const handleSubmitNewAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -181,6 +236,60 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
     });
   };
 
+  const updateSectionTranslation = (
+    sectionId: string,
+    patch: Partial<StoreSectionTranslation>,
+  ) => {
+    onUpdateConfig({
+      ...config,
+      sections: config.sections.map((s) => {
+        if (s.id !== sectionId) return s;
+        return {
+          ...s,
+          translations: {
+            ...(s.translations || {}),
+            [adminEditLang]: {
+              ...(s.translations?.[adminEditLang] || {}),
+              ...patch,
+            },
+          },
+        };
+      }),
+    });
+  };
+
+  const syncSectionToAllLanguages = (section: StoreSection) => {
+    const current = localizeSection(section, adminEditLang);
+    const syncedEntry: StoreSectionTranslation = {
+      title: current.title,
+      subtitle: current.subtitle,
+      ctaLabel: current.ctaLabel,
+      ...(current.secondaryTitle !== undefined
+        ? { secondaryTitle: current.secondaryTitle }
+        : {}),
+      ...(current.secondaryBody !== undefined
+        ? { secondaryBody: current.secondaryBody }
+        : {}),
+      ...(current.items ? { items: current.items } : {}),
+    };
+    updateSection(section.id, {
+      translations: { [adminEditLang]: syncedEntry },
+    });
+  };
+
+  const updateConfigTranslation = (patch: Partial<StoreConfigTranslation>) => {
+    onUpdateConfig({
+      ...config,
+      translations: {
+        ...(config.translations || {}),
+        [adminEditLang]: {
+          ...(config.translations?.[adminEditLang] || {}),
+          ...patch,
+        },
+      },
+    });
+  };
+
   const handleAddSection = (type: SectionType) => {
     if (config.sections.length >= 10) return;
     const created = createCustomSection(type, config.sections.length);
@@ -207,7 +316,7 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
       id: newId,
       title: 'New Heavyweight Tee',
       category: 'Heavyweight',
-      price: 58,
+      price: 5800,
       compareAtPrice: 0,
       fabricWeight: '280 GSM',
       fit: 'Relaxed Boxy',
@@ -250,6 +359,41 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
     onUpdateProducts(
       products.map((p) => (p.id === productId ? { ...p, ...patch } : p)),
     );
+  };
+
+  const updateProductTranslation = (
+    productId: string,
+    patch: Partial<ProductTranslation>,
+  ) => {
+    onUpdateProducts(
+      products.map((p) => {
+        if (p.id !== productId) return p;
+        return {
+          ...p,
+          translations: {
+            ...(p.translations || {}),
+            [adminEditLang]: {
+              ...(p.translations?.[adminEditLang] || {}),
+              ...patch,
+            },
+          },
+        };
+      }),
+    );
+  };
+
+  const syncProductToAllLanguages = (product: Product) => {
+    const current = localizeProduct(product, adminEditLang);
+    updateProductField(product.id, {
+      translations: {
+        [adminEditLang]: {
+          title: current.title,
+          badge: current.badge,
+          fit: current.fit,
+          description: current.description,
+        },
+      },
+    });
   };
 
   const handleInspectFromPreview = (sectionId: string) => {
@@ -307,10 +451,14 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
 
         {/* Cloud Auth & Publish */}
         <div className="flex items-center gap-2 shrink-0">
-          {publishMessage && (
-            <span className="hidden md:inline-flex items-center gap-1 text-xs font-medium text-emerald-700 mr-1">
-              <Check className="w-3.5 h-3.5" />
-              {publishMessage}
+          {publishStatus && (
+            <span
+              className={`hidden md:inline-flex items-center gap-1 text-xs font-medium mr-1 ${
+                publishStatus.type === 'error' ? 'text-red-700' : 'text-emerald-700'
+              }`}
+            >
+              {publishStatus.type === 'success' && <Check className="w-3.5 h-3.5" />}
+              {publishStatus.message}
             </span>
           )}
 
@@ -353,10 +501,14 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                   type="button"
                   disabled={publishing}
                   onClick={() => void onPublishCloud()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white rounded-md cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0 ${
+                    hasUnsavedChanges
+                      ? 'bg-blue-700 hover:bg-blue-800'
+                      : 'bg-neutral-900 hover:bg-neutral-800'
+                  }`}
                 >
                   <CloudUpload className="w-3.5 h-3.5" />
-                  <span>{publishing ? 'Publishing...' : 'Publish to Cloud'}</span>
+                  <span>{publishing ? 'Saving...' : 'Save & Submit'}</span>
                 </button>
               )}
               <button
@@ -418,6 +570,47 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
               })}
             </div>
           </div>
+
+          {/* Editing Language Bar */}
+          {(activeTab === 'structure' ||
+            activeTab === 'products' ||
+            activeTab === 'design') && (
+            <div className="px-3 py-2.5 border-b border-neutral-200 bg-neutral-50 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-neutral-700">
+                  <Globe className="w-3.5 h-3.5 text-neutral-500" />
+                  <span>Editing Language</span>
+                </span>
+                <div
+                  className="inline-flex p-0.5 bg-neutral-200/80 rounded-md"
+                  role="group"
+                  aria-label="Admin editing language"
+                >
+                  {LANGUAGE_OPTIONS.map((opt) => {
+                    const active = adminEditLang === opt.code;
+                    return (
+                      <button
+                        key={opt.code}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setAdminEditLang(opt.code)}
+                        className={`px-2 py-1 text-[11px] font-semibold rounded transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-white text-neutral-900 shadow-xs'
+                            : 'text-neutral-600 hover:text-neutral-900'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <p className="text-[11px] text-neutral-500 leading-snug">
+                Edit in one language to show it on all languages, or switch languages here to customize each one.
+              </p>
+            </div>
+          )}
 
           {/* Tab Panel Content */}
           <div className="flex-1 overflow-y-auto p-4 space-y-5">
@@ -522,8 +715,21 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                           </div>
                         </div>
 
-                        {isSelected && selectedSection && (
+                        {isSelected && selectedSection && localizedSelectedSection && (
                           <div className="mt-4 pt-4 border-t border-neutral-200 space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-semibold text-neutral-600">
+                                Content ({getLangName(adminEditLang)})
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => syncSectionToAllLanguages(selectedSection)}
+                                className="text-[11px] font-medium text-blue-700 hover:underline cursor-pointer"
+                              >
+                                Apply {getLangName(adminEditLang)} to all languages
+                              </button>
+                            </div>
+
                             <div className="space-y-1">
                               <label className="block text-xs font-medium text-neutral-700">
                                 Section Label
@@ -572,28 +778,46 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                               )}
 
                             <div className="space-y-1">
-                              <label className="block text-xs font-medium text-neutral-700">
-                                Headline
-                              </label>
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="block text-xs font-medium text-neutral-700">
+                                  Headline
+                                </label>
+                                {renderFieldStatus(
+                                  selectedSection.translations as Partial<Record<AppLanguage, Record<string, unknown>>>,
+                                  'title',
+                                )}
+                              </div>
                               <input
                                 type="text"
-                                value={selectedSection.title}
+                                dir={editDir}
+                                value={localizedSelectedSection.title}
                                 onChange={(e) =>
-                                  updateSection(selectedSection.id, { title: e.target.value })
+                                  updateSectionTranslation(selectedSection.id, {
+                                    title: e.target.value,
+                                  })
                                 }
                                 className="w-full px-2.5 py-1.5 text-xs border border-neutral-300 rounded bg-white"
                               />
                             </div>
 
                             <div className="space-y-1">
-                              <label className="block text-xs font-medium text-neutral-700">
-                                Subtitle / Description
-                              </label>
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="block text-xs font-medium text-neutral-700">
+                                  Subtitle / Description
+                                </label>
+                                {renderFieldStatus(
+                                  selectedSection.translations as Partial<Record<AppLanguage, Record<string, unknown>>>,
+                                  'subtitle',
+                                )}
+                              </div>
                               <textarea
                                 rows={3}
-                                value={selectedSection.subtitle}
+                                dir={editDir}
+                                value={localizedSelectedSection.subtitle}
                                 onChange={(e) =>
-                                  updateSection(selectedSection.id, { subtitle: e.target.value })
+                                  updateSectionTranslation(selectedSection.id, {
+                                    subtitle: e.target.value,
+                                  })
                                 }
                                 className="w-full px-2.5 py-1.5 text-xs border border-neutral-300 rounded bg-white"
                               />
@@ -609,9 +833,10 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                                       </label>
                                       <input
                                         type="text"
-                                        value={selectedSection.secondaryTitle || ''}
+                                        dir={editDir}
+                                        value={localizedSelectedSection.secondaryTitle || ''}
                                         onChange={(e) =>
-                                          updateSection(selectedSection.id, {
+                                          updateSectionTranslation(selectedSection.id, {
                                             secondaryTitle: e.target.value,
                                           })
                                         }
@@ -624,9 +849,10 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                                       </label>
                                       <input
                                         type="text"
-                                        value={selectedSection.secondaryBody || ''}
+                                        dir={editDir}
+                                        value={localizedSelectedSection.secondaryBody || ''}
                                         onChange={(e) =>
-                                          updateSection(selectedSection.id, {
+                                          updateSectionTranslation(selectedSection.id, {
                                             secondaryBody: e.target.value,
                                           })
                                         }
@@ -636,14 +862,21 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                                   </div>
 
                                   <div className="space-y-1">
-                                    <label className="block text-xs font-medium text-neutral-700">
-                                      Button Label
-                                    </label>
+                                    <div className="flex items-center justify-between gap-2">
+                                      <label className="block text-xs font-medium text-neutral-700">
+                                        Button Label
+                                      </label>
+                                      {renderFieldStatus(
+                                        selectedSection.translations as Partial<Record<AppLanguage, Record<string, unknown>>>,
+                                        'ctaLabel',
+                                      )}
+                                    </div>
                                     <input
                                       type="text"
-                                      value={selectedSection.ctaLabel}
+                                      dir={editDir}
+                                      value={localizedSelectedSection.ctaLabel}
                                       onChange={(e) =>
-                                        updateSection(selectedSection.id, {
+                                        updateSectionTranslation(selectedSection.id, {
                                           ctaLabel: e.target.value,
                                         })
                                       }
@@ -662,39 +895,49 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                               )}
 
                             {selectedSection.type === 'pillars' &&
-                              selectedSection.items && (
+                              localizedSelectedSection.items && (
                                 <div className="space-y-2.5 pt-1">
                                   <span className="block text-xs font-semibold text-neutral-700">
                                     Standard Cards
                                   </span>
-                                  {selectedSection.items.map((item, itemIdx) => (
+                                  {localizedSelectedSection.items.map((item, itemIdx) => (
                                     <div
                                       key={itemIdx}
                                       className="p-2.5 border border-neutral-200 rounded bg-neutral-50 space-y-1.5"
                                     >
                                       <input
                                         type="text"
+                                        dir={editDir}
                                         value={item.title}
                                         onChange={(e) => {
-                                          const nextItems = [...(selectedSection.items || [])];
+                                          const nextItems = [
+                                            ...(localizedSelectedSection.items || []),
+                                          ];
                                           nextItems[itemIdx] = {
                                             ...nextItems[itemIdx],
                                             title: e.target.value,
                                           };
-                                          updateSection(selectedSection.id, { items: nextItems });
+                                          updateSectionTranslation(selectedSection.id, {
+                                            items: nextItems,
+                                          });
                                         }}
                                         className="w-full px-2 py-1 text-xs font-medium border border-neutral-300 rounded bg-white"
                                       />
                                       <input
                                         type="text"
+                                        dir={editDir}
                                         value={item.detail}
                                         onChange={(e) => {
-                                          const nextItems = [...(selectedSection.items || [])];
+                                          const nextItems = [
+                                            ...(localizedSelectedSection.items || []),
+                                          ];
                                           nextItems[itemIdx] = {
                                             ...nextItems[itemIdx],
                                             detail: e.target.value,
                                           };
-                                          updateSection(selectedSection.id, { items: nextItems });
+                                          updateSectionTranslation(selectedSection.id, {
+                                            items: nextItems,
+                                          });
                                         }}
                                         className="w-full px-2 py-1 text-xs border border-neutral-300 rounded bg-white"
                                       />
@@ -769,6 +1012,7 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                 <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
                   {products.map((prod) => {
                     const selected = prod.id === editingProductId;
+                    const localizedProd = localizeProduct(prod, adminEditLang);
                     return (
                       <div
                         key={prod.id}
@@ -786,23 +1030,26 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                           <div className="w-11 h-9 rounded overflow-hidden shrink-0 bg-neutral-100">
                             <ResilientImage
                               src={prod.imageUrl}
-                              alt={prod.title}
+                              alt={localizedProd.title}
                               className="w-full h-full object-cover"
                             />
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="text-xs font-semibold truncate text-neutral-900">
-                              {prod.title}
+                            <p
+                              dir={editDir}
+                              className="text-xs font-semibold truncate text-neutral-900"
+                            >
+                              {localizedProd.title}
                             </p>
                             <p className="text-[11px] text-neutral-500 font-mono">
-                              {formatCurrency(prod.price)} · {prod.category}
+                              {formatCurrency(prod.price, adminEditLang)} · {prod.category}
                             </p>
                           </div>
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDuplicateProduct(prod)}
-                          aria-label={`Duplicate ${prod.title}`}
+                          aria-label={`Duplicate ${localizedProd.title}`}
                           className="p-1.5 rounded hover:bg-neutral-100 text-neutral-600 cursor-pointer"
                         >
                           <Copy className="w-3.5 h-3.5" />
@@ -810,7 +1057,7 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDeleteProduct(prod.id)}
-                          aria-label={`Delete ${prod.title}`}
+                          aria-label={`Delete ${localizedProd.title}`}
                           className="p-1.5 rounded hover:bg-red-50 text-red-600 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -821,19 +1068,37 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                 </div>
 
                 {/* Selected Product Editor */}
-                {editingProduct && (
+                {editingProduct && localizedEditingProduct && (
                   <div className="pt-4 border-t border-neutral-200 space-y-3.5">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-500">
-                      Editing Product
-                    </h3>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-500">
+                        Editing Product ({getLangName(adminEditLang)})
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => syncProductToAllLanguages(editingProduct)}
+                        className="text-[11px] font-medium text-blue-700 hover:underline cursor-pointer"
+                      >
+                        Apply {getLangName(adminEditLang)} to all languages
+                      </button>
+                    </div>
 
                     <div className="space-y-1">
-                      <label className="block text-xs font-medium text-neutral-700">Title</label>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="block text-xs font-medium text-neutral-700">Title</label>
+                        {renderFieldStatus(
+                          editingProduct.translations as Partial<Record<AppLanguage, Record<string, unknown>>>,
+                          'title',
+                        )}
+                      </div>
                       <input
                         type="text"
-                        value={editingProduct.title}
+                        dir={editDir}
+                        value={localizedEditingProduct.title}
                         onChange={(e) =>
-                          updateProductField(editingProduct.id, { title: e.target.value })
+                          updateProductTranslation(editingProduct.id, {
+                            title: e.target.value,
+                          })
                         }
                         className="w-full px-2.5 py-1.5 text-xs border border-neutral-300 rounded bg-white"
                       />
@@ -854,14 +1119,23 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                         />
                       </div>
                       <div className="space-y-1">
-                        <label className="block text-xs font-medium text-neutral-700">
-                          Badge (optional)
-                        </label>
+                        <div className="flex items-center justify-between gap-1">
+                          <label className="block text-xs font-medium text-neutral-700">
+                            Badge (optional)
+                          </label>
+                          {renderFieldStatus(
+                            editingProduct.translations as Partial<Record<AppLanguage, Record<string, unknown>>>,
+                            'badge',
+                          )}
+                        </div>
                         <input
                           type="text"
-                          value={editingProduct.badge}
+                          dir={editDir}
+                          value={localizedEditingProduct.badge}
                           onChange={(e) =>
-                            updateProductField(editingProduct.id, { badge: e.target.value })
+                            updateProductTranslation(editingProduct.id, {
+                              badge: e.target.value,
+                            })
                           }
                           placeholder="e.g. Limited Run"
                           className="w-full px-2.5 py-1.5 text-xs border border-neutral-300 rounded bg-white"
@@ -939,12 +1213,21 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                         />
                       </div>
                       <div className="space-y-1">
-                        <label className="block text-xs font-medium text-neutral-700">Fit</label>
+                        <div className="flex items-center justify-between gap-1">
+                          <label className="block text-xs font-medium text-neutral-700">Fit</label>
+                          {renderFieldStatus(
+                            editingProduct.translations as Partial<Record<AppLanguage, Record<string, unknown>>>,
+                            'fit',
+                          )}
+                        </div>
                         <input
                           type="text"
-                          value={editingProduct.fit}
+                          dir={editDir}
+                          value={localizedEditingProduct.fit}
                           onChange={(e) =>
-                            updateProductField(editingProduct.id, { fit: e.target.value })
+                            updateProductTranslation(editingProduct.id, {
+                              fit: e.target.value,
+                            })
                           }
                           className="w-full px-2.5 py-1.5 text-xs border border-neutral-300 rounded bg-white"
                         />
@@ -952,14 +1235,21 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                     </div>
 
                     <div className="space-y-1">
-                      <label className="block text-xs font-medium text-neutral-700">
-                        Description
-                      </label>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="block text-xs font-medium text-neutral-700">
+                          Description
+                        </label>
+                        {renderFieldStatus(
+                          editingProduct.translations as Partial<Record<AppLanguage, Record<string, unknown>>>,
+                          'description',
+                        )}
+                      </div>
                       <textarea
                         rows={2}
-                        value={editingProduct.description}
+                        dir={editDir}
+                        value={localizedEditingProduct.description}
                         onChange={(e) =>
-                          updateProductField(editingProduct.id, {
+                          updateProductTranslation(editingProduct.id, {
                             description: e.target.value,
                           })
                         }
@@ -1116,7 +1406,7 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                   <div className="p-3 border border-neutral-200 rounded-md space-y-2.5 bg-neutral-50">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold text-neutral-800">
-                        Top Announcement Bar
+                        Top Announcement Bar ({getLangName(adminEditLang)})
                       </span>
                       <button
                         type="button"
@@ -1136,9 +1426,10 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                     </div>
                     <input
                       type="text"
-                      value={config.promoText}
+                      dir={editDir}
+                      value={localizedConfigForPreview.promoText}
                       onChange={(e) =>
-                        onUpdateConfig({ ...config, promoText: e.target.value })
+                        updateConfigTranslation({ promoText: e.target.value })
                       }
                       placeholder="Announcement text..."
                       className="w-full px-2.5 py-1.5 text-xs border border-neutral-300 rounded bg-white"
@@ -1304,15 +1595,22 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                   </div>
 
                   <div className="space-y-1">
-                    <label htmlFor="admin-footer" className="block text-xs font-medium text-neutral-700">
-                      Footer Note
-                    </label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="admin-footer" className="block text-xs font-medium text-neutral-700">
+                        Footer Note ({getLangName(adminEditLang)})
+                      </label>
+                      {renderFieldStatus(
+                        config.translations as Partial<Record<AppLanguage, Record<string, unknown>>>,
+                        'footerNote',
+                      )}
+                    </div>
                     <input
                       id="admin-footer"
                       type="text"
-                      value={config.footerNote}
+                      dir={editDir}
+                      value={localizedConfigForPreview.footerNote}
                       onChange={(e) =>
-                        onUpdateConfig({ ...config, footerNote: e.target.value })
+                        updateConfigTranslation({ footerNote: e.target.value })
                       }
                       className="w-full px-2.5 py-1.5 text-xs border border-neutral-300 rounded bg-white"
                     />
@@ -1530,6 +1828,62 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
               </div>
             )}
           </div>
+
+          {/* Sticky Submit & Publish Footer inside Editor */}
+          {(activeTab === 'structure' ||
+            activeTab === 'products' ||
+            activeTab === 'design') && (
+            <div className="sticky bottom-0 z-20 p-3.5 border-t border-neutral-200 bg-white space-y-2">
+              {publishStatus ? (
+                <div
+                  role="status"
+                  className={`text-xs font-medium flex items-center gap-1.5 ${
+                    publishStatus.type === 'error' ? 'text-red-700' : 'text-emerald-700'
+                  }`}
+                >
+                  {publishStatus.type === 'success' && <Check className="w-3.5 h-3.5 shrink-0" />}
+                  <span>{publishStatus.message}</span>
+                </div>
+              ) : hasUnsavedChanges ? (
+                <p className="text-xs font-medium text-amber-700">
+                  Draft changes — submit below so all visitors can see them.
+                </p>
+              ) : (
+                <p className="text-xs text-neutral-500">
+                  Storefront changes are live for all visitors.
+                </p>
+              )}
+
+              {isAdmin ? (
+                <button
+                  type="button"
+                  disabled={publishing}
+                  onClick={() => void onPublishCloud()}
+                  className={`w-full py-2.5 px-4 text-xs font-semibold text-white rounded-md inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ${
+                    hasUnsavedChanges
+                      ? 'bg-blue-700 hover:bg-blue-800'
+                      : 'bg-neutral-900 hover:bg-neutral-800'
+                  }`}
+                >
+                  <CloudUpload className="w-4 h-4" />
+                  <span>
+                    {publishing
+                      ? 'Saving & Submitting...'
+                      : 'Save & Submit Changes'}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void onSignInGoogle()}
+                  className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-md inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <LogIn className="w-4 h-4" />
+                  <span>Sign In as Admin to Submit Changes</span>
+                </button>
+              )}
+            </div>
+          )}
         </aside>
 
         {/* Right Live Storefront Preview */}
@@ -1538,6 +1892,7 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
           className="flex-1 overflow-y-auto p-4 sm:p-6 bg-neutral-200/70 flex justify-center"
         >
           <div
+            dir={editDir}
             className={`transition-all duration-200 border border-neutral-300 shadow-lg overflow-hidden h-fit ${
               previewDevice === 'mobile' ? 'w-[390px]' : 'w-full max-w-[1140px]'
             }`}
@@ -1547,17 +1902,18 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
             }}
           >
             {/* Simulated storefront header bar inside preview */}
-            {config.promoEnabled && config.promoText.trim() && (
-              <div
-                className="px-4 py-1.5 text-[11px] text-center font-medium truncate"
-                style={{
-                  backgroundColor: previewPalette.isDark ? '#1F2125' : '#141413',
-                  color: '#F7F7F5',
-                }}
-              >
-                {config.promoText}
-              </div>
-            )}
+            {localizedConfigForPreview.promoEnabled &&
+              localizedConfigForPreview.promoText.trim() && (
+                <div
+                  className="px-4 py-1.5 text-[11px] text-center font-medium truncate"
+                  style={{
+                    backgroundColor: previewPalette.isDark ? '#1F2125' : '#141413',
+                    color: '#F7F7F5',
+                  }}
+                >
+                  {localizedConfigForPreview.promoText}
+                </div>
+              )}
             <div
               className="px-6 h-14 border-b flex items-center justify-between"
               style={{
@@ -1565,16 +1921,17 @@ export const AdminStudio: React.FC<AdminStudioProps> = ({
                 borderColor: previewPalette.border,
               }}
             >
-              <span className="font-bold text-base">{config.brandName}</span>
+              <span className="font-bold text-base">{localizedConfigForPreview.brandName}</span>
               <span className="text-xs" style={{ color: previewPalette.muted }}>
-                Click any section below to edit it
+                {getLangName(adminEditLang)} · Click any section below to edit it
               </span>
             </div>
 
             <StorefrontView
-              config={config}
+              config={localizedConfigForPreview}
               products={products}
               palette={previewPalette}
+              language={adminEditLang}
               onSelectProduct={(p) => {
                 setEditingProductId(p.id);
                 setActiveTab('products');

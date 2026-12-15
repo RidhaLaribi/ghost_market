@@ -11,6 +11,31 @@ export type SectionLayout = 'split' | 'centered' | 'reverse';
 export type OrderStatus = 'Pending' | 'Preparing' | 'Shipped' | 'Delivered';
 export type PaymentMethod = 'cod';
 export type DeliveryType = 'home' | 'stop_desk';
+export type AppLanguage = 'dz' | 'en' | 'ar';
+
+export interface StoreSectionTranslation {
+  title?: string;
+  subtitle?: string;
+  ctaLabel?: string;
+  secondaryTitle?: string;
+  secondaryBody?: string;
+  items?: Array<{
+    title: string;
+    detail: string;
+  }>;
+}
+
+export interface StoreConfigTranslation {
+  promoText?: string;
+  footerNote?: string;
+}
+
+export interface ProductTranslation {
+  title?: string;
+  badge?: string;
+  fit?: string;
+  description?: string;
+}
 
 export interface StoreSection {
   id: string;
@@ -28,6 +53,7 @@ export interface StoreSection {
     title: string;
     detail: string;
   }>;
+  translations?: Partial<Record<AppLanguage, StoreSectionTranslation>>;
 }
 
 export interface StoreConfig {
@@ -42,6 +68,7 @@ export interface StoreConfig {
   cardAspect: CardAspect;
   footerNote: string;
   sections: StoreSection[];
+  translations?: Partial<Record<AppLanguage, StoreConfigTranslation>>;
 }
 
 export interface ProductColor {
@@ -66,6 +93,7 @@ export interface Product {
   stock: number;
   featured: boolean;
   sortOrder: number;
+  translations?: Partial<Record<AppLanguage, ProductTranslation>>;
 }
 
 export interface CartItem {

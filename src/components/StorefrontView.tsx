@@ -1,6 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, Search } from 'lucide-react';
-import { Product, StoreConfig, StoreSection } from '../types/store';
+import {
+  DEFAULT_LANGUAGE,
+  getUiStrings,
+  localizeProduct,
+  translateCategory,
+} from '../i18n/translations';
+import { AppLanguage, Product, StoreConfig, StoreSection } from '../types/store';
 import { filterAndSortProducts, formatCurrency, SortOption } from '../utils/storeLogic';
 import {
   getAspectClass,
@@ -16,6 +22,7 @@ interface StorefrontViewProps {
   config: StoreConfig;
   products: Product[];
   palette: ThemePalette;
+  language?: AppLanguage;
   onSelectProduct: (product: Product) => void;
   onQuickAdd: (product: Product) => void;
   onOpenAdmin?: () => void;
@@ -28,6 +35,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   config,
   products,
   palette,
+  language = DEFAULT_LANGUAGE,
   onSelectProduct,
   onQuickAdd,
   onOpenAdmin,
@@ -39,6 +47,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortOption, setSortOption] = useState<SortOption>('featured');
 
+  const t = getUiStrings(language);
   const headingFont = getHeadingFontFamily(config.headingFont);
   const radius = getRadiusValue(config.borderRadius);
   const aspectClass = getAspectClass(config.cardAspect);
@@ -50,10 +59,27 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
     return ['All', ...unique];
   }, [products]);
 
-  const filteredProducts = useMemo(
-    () => filterAndSortProducts(products, selectedCategory, searchQuery, sortOption),
-    [products, selectedCategory, searchQuery, sortOption],
-  );
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const baseFiltered = filterAndSortProducts(products, selectedCategory, '', sortOption);
+    const localizedList = baseFiltered.map((orig) => ({
+      orig,
+      localized: localizeProduct(orig, language),
+    }));
+    if (!q) return localizedList;
+
+    return localizedList.filter(({ orig, localized }) => {
+      const catTr = translateCategory(orig.category, language).toLowerCase();
+      return (
+        localized.title.toLowerCase().includes(q) ||
+        localized.description.toLowerCase().includes(q) ||
+        orig.title.toLowerCase().includes(q) ||
+        orig.category.toLowerCase().includes(q) ||
+        catTr.includes(q) ||
+        orig.fabricWeight.toLowerCase().includes(q)
+      );
+    });
+  }, [products, selectedCategory, searchQuery, sortOption, language]);
 
   const scrollToCatalog = () => {
     const el = document.getElementById('section-catalog');
@@ -105,7 +131,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                     </div>
                   )}
                   <h1
-                    className="text-3xl sm:text-5xl font-bold leading-[1.08] tracking-tight balance-text"
+                    className="text-3xl sm:text-5xl font-bold leading-[1.12] tracking-tight balance-text"
                     style={{ fontFamily: headingFont }}
                   >
                     {section.title}
@@ -129,7 +155,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                         }}
                       >
                         <span>{section.ctaLabel}</span>
-                        <ArrowRight className="w-4 h-4" />
+                        <ArrowRight className="w-4 h-4 rtl:rotate-180" />
                       </button>
                     </div>
                   )}
@@ -166,10 +192,10 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                 )}
 
                 <h1
-                  className="font-bold leading-[1.08] tracking-tight balance-text"
+                  className="font-bold leading-[1.14] tracking-tight balance-text"
                   style={{
                     fontFamily: headingFont,
-                    fontSize: 'clamp(2.25rem, 3.8vw, 3.5rem)',
+                    fontSize: 'clamp(2.15rem, 3.6vw, 3.35rem)',
                     color: palette.text,
                   }}
                 >
@@ -199,7 +225,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                       }}
                     >
                       <span>{section.ctaLabel}</span>
-                      <ArrowRight className="w-4 h-4" />
+                      <ArrowRight className="w-4 h-4 rtl:rotate-180" />
                     </button>
                   </div>
                 )}
@@ -252,19 +278,19 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                 )}
               </div>
 
-              <div className="flex items-center gap-2.5 shrink-0">
-                <div className="relative">
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 w-full md:w-auto shrink-0">
+                <div className="relative flex-1 min-w-[140px] sm:flex-initial">
                   <Search
-                    className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none"
                     style={{ color: palette.muted }}
                   />
                   <input
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search tees or GSM..."
-                    aria-label="Search T-shirts"
-                    className="pl-9 pr-3 py-2 text-sm border outline-none w-44 sm:w-52"
+                    placeholder={t.searchPlaceholder}
+                    aria-label={t.searchAria}
+                    className="ps-9 pe-3 py-2 text-sm border outline-none w-full sm:w-52"
                     style={{
                       backgroundColor: palette.surface,
                       borderColor: palette.border,
@@ -277,8 +303,8 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                 <select
                   value={sortOption}
                   onChange={(e) => setSortOption(e.target.value as SortOption)}
-                  aria-label="Sort T-shirts"
-                  className="px-3 py-2 text-sm border outline-none cursor-pointer shrink-0"
+                  aria-label={t.sortAria}
+                  className="px-3 py-2 text-sm border outline-none cursor-pointer shrink-0 max-w-full"
                   style={{
                     backgroundColor: palette.surface,
                     borderColor: palette.border,
@@ -286,9 +312,9 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                     borderRadius: radius,
                   }}
                 >
-                  <option value="featured">Featured</option>
-                  <option value="price_asc">Price: Low to High</option>
-                  <option value="price_desc">Price: High to Low</option>
+                  <option value="featured">{t.sortFeatured}</option>
+                  <option value="price_asc">{t.sortPriceAsc}</option>
+                  <option value="price_desc">{t.sortPriceDesc}</option>
                 </select>
               </div>
             </div>
@@ -301,7 +327,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                 borderRadius: radius,
               }}
               role="tablist"
-              aria-label="T-shirt categories"
+              aria-label={t.categoriesAria}
             >
               {categories.map((cat) => {
                 const active = selectedCategory === cat;
@@ -322,7 +348,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                       borderRadius: radius,
                     }}
                   >
-                    {cat}
+                    {translateCategory(cat, language)}
                   </button>
                 );
               })}
@@ -338,7 +364,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                 }}
               >
                 <p className="text-base font-medium" style={{ color: palette.text }}>
-                  No T-shirts match that filter.
+                  {t.emptyFilterTitle}
                 </p>
                 <button
                   type="button"
@@ -352,14 +378,14 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                     borderRadius: radius,
                   }}
                 >
-                  Reset Filters
+                  {t.resetFilters}
                 </button>
               </div>
             ) : (
               <div className={`grid ${gridClass} gap-6 sm:gap-8`}>
-                {filteredProducts.map((product) => (
+                {filteredProducts.map(({ orig, localized }) => (
                   <article
-                    key={product.id}
+                    key={orig.id}
                     data-testid="product-card"
                     className="group flex flex-col border transition-transform duration-200 hover:-translate-y-0.5 overflow-hidden"
                     style={{
@@ -373,15 +399,15 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                       onClick={(e) => {
                         if (inspectorMode) return;
                         e.stopPropagation();
-                        onSelectProduct(product);
+                        onSelectProduct(orig);
                       }}
-                      aria-label={`Inspect ${product.title}`}
-                      className={`w-full overflow-hidden text-left cursor-pointer ${aspectClass}`}
+                      aria-label={t.inspectProductAria(localized.title)}
+                      className={`w-full overflow-hidden text-start cursor-pointer ${aspectClass}`}
                       style={{ backgroundColor: palette.subtleSurface }}
                     >
                       <ResilientImage
-                        src={product.imageUrl}
-                        alt={product.title}
+                        src={localized.imageUrl}
+                        alt={localized.title}
                         className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                       />
                     </button>
@@ -393,18 +419,21 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                             className="flex items-center gap-1.5 text-xs min-w-0 truncate"
                             style={{ color: palette.muted }}
                           >
-                            <span>{product.category}</span>
+                            <span>{translateCategory(localized.category, language)}</span>
                             <span aria-hidden="true">·</span>
-                            <span>{product.fabricWeight}</span>
-                            {product.badge && (
+                            <span dir="ltr">{localized.fabricWeight}</span>
+                            {localized.badge && (
                               <>
                                 <span aria-hidden="true">·</span>
-                                <span style={{ color: readableAccent }}>{product.badge}</span>
+                                <span style={{ color: readableAccent }}>{localized.badge}</span>
                               </>
                             )}
                           </div>
-                          <div className="flex items-center gap-1 shrink-0" aria-label="Available colors">
-                            {product.colors.slice(0, 4).map((color) => (
+                          <div
+                            className="flex items-center gap-1 shrink-0"
+                            aria-label={t.availableColorsAria}
+                          >
+                            {localized.colors.slice(0, 4).map((color) => (
                               <span
                                 key={color.name}
                                 title={color.name}
@@ -425,29 +454,34 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                           onClick={(e) => {
                             if (inspectorMode) return;
                             e.stopPropagation();
-                            onSelectProduct(product);
+                            onSelectProduct(orig);
                           }}
-                          className="text-left text-base font-semibold leading-snug hover:underline underline-offset-2 cursor-pointer block"
+                          className="text-start text-base font-semibold leading-snug hover:underline underline-offset-2 cursor-pointer block"
                           style={{ color: palette.text }}
                         >
-                          {product.title}
+                          {localized.title}
                         </button>
                       </div>
 
-                      <div className="flex items-center justify-between gap-3 pt-3 border-t" style={{ borderColor: palette.border }}>
+                      <div
+                        className="flex items-center justify-between gap-3 pt-3 border-t"
+                        style={{ borderColor: palette.border }}
+                      >
                         <div className="flex items-baseline gap-2 min-w-0">
                           <span
                             className="text-[15px] font-semibold tabular-nums font-mono"
+                            dir="ltr"
                             style={{ color: palette.text }}
                           >
-                            {formatCurrency(product.price)}
+                            {formatCurrency(localized.price, language)}
                           </span>
-                          {product.compareAtPrice > product.price && (
+                          {localized.compareAtPrice > localized.price && (
                             <span
                               className="text-xs line-through tabular-nums font-mono"
+                              dir="ltr"
                               style={{ color: palette.muted }}
                             >
-                              {formatCurrency(product.compareAtPrice)}
+                              {formatCurrency(localized.compareAtPrice, language)}
                             </span>
                           )}
                         </div>
@@ -457,16 +491,16 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                           onClick={(e) => {
                             if (inspectorMode) return;
                             e.stopPropagation();
-                            onQuickAdd(product);
+                            onQuickAdd(localized);
                           }}
-                          aria-label={`Add ${product.title} to bag`}
+                          aria-label={t.addProductAria(localized.title)}
                           className="px-3.5 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 transition-opacity hover:opacity-90 cursor-pointer"
                           style={{
                             backgroundColor: config.accentColor,
                             borderRadius: radius,
                           }}
                         >
-                          Add to Bag
+                          {t.addToBag}
                         </button>
                       </div>
                     </div>
@@ -537,7 +571,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                       }}
                     >
                       <span>{section.ctaLabel}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
                     </button>
                   )}
                 </div>
@@ -607,7 +641,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                         }}
                       >
                         <span>{section.ctaLabel}</span>
-                        <ArrowRight className="w-4 h-4" />
+                        <ArrowRight className="w-4 h-4 rtl:rotate-180" />
                       </button>
                     </div>
                   )}
@@ -657,6 +691,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
               >
                 <div
                   className="text-xs font-mono tabular-nums"
+                  dir="ltr"
                   style={{ color: readableAccent }}
                 >
                   0{idx + 1}.
@@ -710,7 +745,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                 className="hover:underline underline-offset-4 cursor-pointer"
                 style={{ color: palette.muted }}
               >
-                Admin
+                {t.adminLink}
               </a>
             )}
           </div>

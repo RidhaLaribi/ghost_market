@@ -1,5 +1,7 @@
 import { ALGERIA_WILAYAS, getWilayaByCode } from '../data/algeriaLocations';
+import { getUiStrings } from '../i18n/translations';
 import {
+  AppLanguage,
   CartItem,
   DeliveryType,
   Order,
@@ -13,8 +15,9 @@ import {
 export const FREE_SHIPPING_THRESHOLD = 15000;
 export const STANDARD_SHIPPING_FEE = 600;
 
-export function formatCurrency(amount: number): string {
-  return `${Math.round(amount).toLocaleString('en-US')} DA`;
+export function formatCurrency(amount: number, lang: AppLanguage = 'en'): string {
+  const num = Math.round(amount).toLocaleString('en-US');
+  return lang === 'en' ? `${num} DA` : `${num} دج`;
 }
 
 export function buildCartKey(productId: string, colorName: string, size: string): string {
@@ -245,20 +248,24 @@ export function validateAlgerianPhone(rawPhone: string): {
   };
 }
 
-export function validateCheckoutInput(input: CheckoutInput): string | null {
-  if (input.customerName.trim().length < 2) return 'Enter your full name.';
+export function validateCheckoutInput(
+  input: CheckoutInput,
+  lang: AppLanguage = 'en',
+): string | null {
+  const t = getUiStrings(lang);
+  if (input.customerName.trim().length < 2) return t.errEnterFullName;
   if (!validateAlgerianPhone(input.customerPhone).valid) {
-    return 'Enter a valid Algerian phone number (e.g. 05 55 12 34 56).';
+    return t.errValidPhone;
   }
   const wilayaExists = ALGERIA_WILAYAS.some((w) => w.code === input.wilayaCode);
-  if (!wilayaExists) return 'Select your Wilaya.';
-  if (input.commune.trim().length < 2) return 'Select your Commune / Baladiya.';
+  if (!wilayaExists) return t.errSelectWilaya;
+  if (input.commune.trim().length < 2) return t.errSelectCommune;
   if (input.deliveryType === 'home') {
     if (input.streetAddress.trim().length < 4) {
-      return 'Enter your street address or neighborhood.';
+      return t.errEnterAddress;
     }
   } else if (input.stopDeskOffice.trim().length < 3) {
-    return 'Select a Stop Desk office.';
+    return t.errSelectStopDesk;
   }
   return null;
 }
@@ -268,8 +275,98 @@ export function generateOrderCode(): string {
   return `KT-${randomDigits}`;
 }
 
+const VALID_LANGS: AppLanguage[] = ['dz', 'ar', 'en'];
+
+function sanitizeProductTranslations(
+  raw: Product['translations'],
+): Product['translations'] | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const result: NonNullable<Product['translations']> = {};
+  for (const lang of VALID_LANGS) {
+    const entry = raw[lang];
+    if (!entry || typeof entry !== 'object') continue;
+    const cleanEntry: Record<string, string> = {};
+    if (typeof entry.title === 'string' && entry.title.trim()) {
+      cleanEntry.title = entry.title.trim().slice(0, 90);
+    }
+    if (typeof entry.badge === 'string') {
+      cleanEntry.badge = entry.badge.trim().slice(0, 30);
+    }
+    if (typeof entry.fit === 'string' && entry.fit.trim()) {
+      cleanEntry.fit = entry.fit.trim().slice(0, 40);
+    }
+    if (typeof entry.description === 'string' && entry.description.trim()) {
+      cleanEntry.description = entry.description.trim().slice(0, 800);
+    }
+    if (Object.keys(cleanEntry).length > 0) {
+      result[lang] = cleanEntry;
+    }
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
+function sanitizeSectionTranslations(
+  raw: StoreSection['translations'],
+): StoreSection['translations'] | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const result: NonNullable<StoreSection['translations']> = {};
+  for (const lang of VALID_LANGS) {
+    const entry = raw[lang];
+    if (!entry || typeof entry !== 'object') continue;
+    const cleanEntry: NonNullable<StoreSection['translations']>[AppLanguage] = {};
+    if (typeof entry.title === 'string' && entry.title.trim()) {
+      cleanEntry.title = entry.title.trim().slice(0, 140);
+    }
+    if (typeof entry.subtitle === 'string') {
+      cleanEntry.subtitle = entry.subtitle.trim().slice(0, 400);
+    }
+    if (typeof entry.ctaLabel === 'string') {
+      cleanEntry.ctaLabel = entry.ctaLabel.trim().slice(0, 50);
+    }
+    if (typeof entry.secondaryTitle === 'string') {
+      cleanEntry.secondaryTitle = entry.secondaryTitle.trim().slice(0, 80);
+    }
+    if (typeof entry.secondaryBody === 'string') {
+      cleanEntry.secondaryBody = entry.secondaryBody.trim().slice(0, 140);
+    }
+    if (Array.isArray(entry.items)) {
+      cleanEntry.items = entry.items.slice(0, 10).map((it) => ({
+        title: String(it?.title ?? '').trim().slice(0, 80),
+        detail: String(it?.detail ?? '').trim().slice(0, 240),
+      }));
+    }
+    if (Object.keys(cleanEntry).length > 0) {
+      result[lang] = cleanEntry;
+    }
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
+function sanitizeConfigTranslations(
+  raw: StoreConfig['translations'],
+): StoreConfig['translations'] | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const result: NonNullable<StoreConfig['translations']> = {};
+  for (const lang of VALID_LANGS) {
+    const entry = raw[lang];
+    if (!entry || typeof entry !== 'object') continue;
+    const cleanEntry: NonNullable<StoreConfig['translations']>[AppLanguage] = {};
+    if (typeof entry.promoText === 'string') {
+      cleanEntry.promoText = entry.promoText.trim().slice(0, 140);
+    }
+    if (typeof entry.footerNote === 'string') {
+      cleanEntry.footerNote = entry.footerNote.trim().slice(0, 180);
+    }
+    if (Object.keys(cleanEntry).length > 0) {
+      result[lang] = cleanEntry;
+    }
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
 export function sanitizeProductForSave(product: Product): Product {
-  return {
+  const cleanTranslations = sanitizeProductTranslations(product.translations);
+  const sanitized: Product = {
     id: product.id.replace(/[^a-zA-Z0-9_-]/g, '') || `tee-${Date.now()}`,
     title: product.title.trim().slice(0, 90) || 'Untitled T-Shirt',
     category: product.category.trim().slice(0, 40) || 'Heavyweight',
@@ -293,17 +390,62 @@ export function sanitizeProductForSave(product: Product): Product {
     featured: Boolean(product.featured),
     sortOrder: Math.max(0, Math.min(1000, Math.floor(Number(product.sortOrder) || 0))),
   };
+  if (cleanTranslations) {
+    sanitized.translations = cleanTranslations;
+  }
+  return sanitized;
 }
 
 export function sanitizeConfigForSave(config: StoreConfig): StoreConfig {
-  return {
-    ...config,
+  const cleanTranslations = sanitizeConfigTranslations(config.translations);
+  const sanitizedSections: StoreSection[] = config.sections.slice(0, 10).map((sec) => {
+    const cleanSecTr = sanitizeSectionTranslations(sec.translations);
+    const cleanSec: StoreSection = {
+      id: String(sec.id || `sec-${Date.now()}`).slice(0, 80),
+      type: sec.type,
+      enabled: Boolean(sec.enabled),
+      label: String(sec.label ?? '').slice(0, 80),
+      title: String(sec.title ?? '').slice(0, 140),
+      subtitle: String(sec.subtitle ?? '').slice(0, 400),
+      ctaLabel: String(sec.ctaLabel ?? '').slice(0, 50),
+      imageUrl: String(sec.imageUrl ?? '').slice(0, 250000),
+      layout: sec.layout,
+    };
+    if (typeof sec.secondaryTitle === 'string') {
+      cleanSec.secondaryTitle = sec.secondaryTitle.slice(0, 80);
+    }
+    if (typeof sec.secondaryBody === 'string') {
+      cleanSec.secondaryBody = sec.secondaryBody.slice(0, 140);
+    }
+    if (Array.isArray(sec.items)) {
+      cleanSec.items = sec.items.slice(0, 10).map((it) => ({
+        title: String(it?.title ?? '').slice(0, 80),
+        detail: String(it?.detail ?? '').slice(0, 240),
+      }));
+    }
+    if (cleanSecTr) {
+      cleanSec.translations = cleanSecTr;
+    }
+    return cleanSec;
+  });
+
+  const sanitized: StoreConfig = {
     brandName: config.brandName.trim().slice(0, 60) || 'Ghosts Style',
+    promoEnabled: Boolean(config.promoEnabled),
     promoText: config.promoText.trim().slice(0, 140),
     accentColor: /^#[0-9A-Fa-f]{6}$/.test(config.accentColor) ? config.accentColor : '#2563EB',
+    surfaceMode: config.surfaceMode,
+    headingFont: config.headingFont,
+    borderRadius: config.borderRadius,
+    gridColumns: config.gridColumns,
+    cardAspect: config.cardAspect,
     footerNote: config.footerNote.trim().slice(0, 180),
-    sections: config.sections.slice(0, 10),
+    sections: sanitizedSections,
   };
+  if (cleanTranslations) {
+    sanitized.translations = cleanTranslations;
+  }
+  return sanitized;
 }
 
 export function canAdvanceOrderStatus(status: OrderStatus): boolean {

@@ -13,7 +13,12 @@ import {
   X,
 } from 'lucide-react';
 import { ALGERIA_WILAYAS, getWilayaByCode } from '../data/algeriaLocations';
-import { CartItem, DeliveryType, Order, StoreConfig } from '../types/store';
+import {
+  DEFAULT_LANGUAGE,
+  getUiStrings,
+  translateColorName,
+} from '../i18n/translations';
+import { AppLanguage, CartItem, DeliveryType, Order, StoreConfig } from '../types/store';
 import {
   buildOrderRecord,
   calculateCheckoutTotals,
@@ -34,6 +39,7 @@ interface CartDrawerProps {
   cart: CartItem[];
   config: StoreConfig;
   palette: ThemePalette;
+  language?: AppLanguage;
   currentUser: {
     uid: string;
     email: string | null;
@@ -54,6 +60,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   cart,
   config,
   palette,
+  language = DEFAULT_LANGUAGE,
   currentUser,
   onClose,
   onUpdateQty,
@@ -77,6 +84,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   if (!open) return null;
 
+  const t = getUiStrings(language);
   const radius = getRadiusValue(config.borderRadius);
   const headingFont = getHeadingFontFamily(config.headingFont);
   const readableAccent = getReadableAccent(config.accentColor, palette.isDark);
@@ -96,15 +104,18 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const errorMsg = validateCheckoutInput({
-      customerName,
-      customerPhone,
-      wilayaCode: activeWilaya.code,
-      commune,
-      deliveryType,
-      streetAddress,
-      stopDeskOffice,
-    });
+    const errorMsg = validateCheckoutInput(
+      {
+        customerName,
+        customerPhone,
+        wilayaCode: activeWilaya.code,
+        commune,
+        deliveryType,
+        streetAddress,
+        stopDeskOffice,
+      },
+      language,
+    );
     if (errorMsg) {
       setFormError(errorMsg);
       return;
@@ -133,7 +144,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       setConfirmedOrder(order);
       setStep('confirmed');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to place order.');
+      setFormError(err instanceof Error ? err.message : t.unableToPlaceOrder);
     } finally {
       setSubmitting(false);
     }
@@ -150,11 +161,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
-      aria-label={step === 'checkout' ? 'Checkout Details' : 'Shopping Bag'}
+      aria-label={step === 'checkout' ? t.checkoutDetails : t.yourBag(totals.itemCount)}
       onClick={resetAndClose}
     >
       <aside
-        className="w-full max-w-md h-full flex flex-col border-l shadow-2xl"
+        className="w-full max-w-md h-full flex flex-col border-s shadow-2xl"
         style={{
           backgroundColor: palette.surface,
           borderColor: palette.border,
@@ -170,15 +181,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           <div className="flex items-center gap-2.5">
             <ShoppingBag className="w-4 h-4" />
             <h2 className="text-base font-semibold" style={{ fontFamily: headingFont }}>
-              {step === 'bag' && `Your Bag (${totals.itemCount})`}
-              {step === 'checkout' && 'Checkout Details'}
-              {step === 'confirmed' && 'Order Confirmed'}
+              {step === 'bag' && t.yourBag(totals.itemCount)}
+              {step === 'checkout' && t.checkoutDetails}
+              {step === 'confirmed' && t.orderConfirmed}
             </h2>
           </div>
           <button
             type="button"
             onClick={resetAndClose}
-            aria-label="Close bag drawer"
+            aria-label={t.closeBagAria}
             className="p-1.5 hover:opacity-70 cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -196,12 +207,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 />
                 <div className="space-y-1">
                   <p className="text-lg font-bold" style={{ fontFamily: headingFont }}>
-                    Order {confirmedOrder.orderCode} Confirmed
+                    {t.orderConfirmedHeading(confirmedOrder.orderCode)}
                   </p>
                   <p className="text-sm" style={{ color: palette.muted }}>
-                    Thank you, {confirmedOrder.customerName}. Our team will call{' '}
-                    <span className="font-mono">{confirmedOrder.customerPhone}</span> to
-                    confirm delivery.
+                    {t.thankYouCallMessage(
+                      confirmedOrder.customerName,
+                      confirmedOrder.customerPhone,
+                    )}
                   </p>
                 </div>
               </div>
@@ -215,41 +227,43 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 }}
               >
                 <div className="flex justify-between gap-3">
-                  <span style={{ color: palette.muted }}>Order Code</span>
-                  <span className="font-mono font-semibold">{confirmedOrder.orderCode}</span>
+                  <span style={{ color: palette.muted }}>{t.orderCode}</span>
+                  <span className="font-mono font-semibold" dir="ltr">
+                    {confirmedOrder.orderCode}
+                  </span>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <span style={{ color: palette.muted }}>Location</span>
-                  <span className="text-right font-medium">
+                  <span style={{ color: palette.muted }}>{t.location}</span>
+                  <span className="text-end font-medium">
                     {confirmedOrder.wilayaCode} - {confirmedOrder.wilayaName} ·{' '}
                     {confirmedOrder.commune}
                   </span>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <span style={{ color: palette.muted }}>Delivery Type</span>
+                  <span style={{ color: palette.muted }}>{t.deliveryType}</span>
                   <span className="font-medium">
                     {confirmedOrder.deliveryType === 'stop_desk'
-                      ? 'Stop Desk'
-                      : 'Home Delivery'}
+                      ? t.stopDesk
+                      : t.homeDelivery}
                   </span>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <span style={{ color: palette.muted }}>Destination</span>
-                  <span className="text-right max-w-[60%] break-words">
+                  <span style={{ color: palette.muted }}>{t.destination}</span>
+                  <span className="text-end max-w-[60%] break-words">
                     {confirmedOrder.shippingAddress}
                   </span>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <span style={{ color: palette.muted }}>Payment</span>
-                  <span>Cash on Delivery</span>
+                  <span style={{ color: palette.muted }}>{t.payment}</span>
+                  <span>{t.cashOnDelivery}</span>
                 </div>
                 <div
                   className="flex justify-between pt-2.5 border-t"
                   style={{ borderColor: palette.border }}
                 >
-                  <span className="font-semibold">Total to Pay</span>
-                  <span className="font-mono font-semibold tabular-nums">
-                    {formatCurrency(confirmedOrder.total)}
+                  <span className="font-semibold">{t.totalToPay}</span>
+                  <span className="font-mono font-semibold tabular-nums" dir="ltr">
+                    {formatCurrency(confirmedOrder.total, language)}
                   </span>
                 </div>
               </div>
@@ -265,7 +279,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   className="w-full py-3 text-sm font-semibold text-white cursor-pointer hover:opacity-90"
                   style={{ backgroundColor: config.accentColor, borderRadius: radius }}
                 >
-                  Track Order Status
+                  {t.trackOrderStatusBtn}
                 </button>
                 <button
                   type="button"
@@ -273,7 +287,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   className="w-full py-2.5 text-sm font-medium border cursor-pointer hover:opacity-80"
                   style={{ borderColor: palette.border, borderRadius: radius }}
                 >
-                  Continue Shopping
+                  {t.continueShoppingBtn}
                 </button>
               </div>
             </div>
@@ -297,7 +311,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               {/* Full Name */}
               <div className="space-y-1.5">
                 <label htmlFor="checkout-name" className="block text-xs font-medium">
-                  Full Name
+                  {t.fullName}
                 </label>
                 <input
                   id="checkout-name"
@@ -305,7 +319,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   required
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="Mohamed Amine / الاسم واللقب"
+                  placeholder={t.fullNamePlaceholder}
                   className="w-full px-3 py-2.5 text-sm border outline-none"
                   style={{
                     backgroundColor: palette.bg,
@@ -316,12 +330,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 />
               </div>
 
-              {/* Mandatory Phone Number */}
+              {/* Mandatory Phone Number (always LTR for +213 format) */}
               <div className="space-y-1.5">
                 <label htmlFor="checkout-phone" className="block text-xs font-medium">
-                  Phone Number <span style={{ color: palette.muted }}>(Required for delivery call)</span>
+                  {t.phoneNumber}{' '}
+                  <span style={{ color: palette.muted }}>{t.phoneCallHint}</span>
                 </label>
                 <div
+                  dir="ltr"
                   className="flex items-center border overflow-hidden"
                   style={{
                     backgroundColor: palette.bg,
@@ -358,13 +374,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <label htmlFor="checkout-wilaya" className="block text-xs font-medium">
-                    Wilaya
+                    {t.wilaya}
                   </label>
                   <select
                     id="checkout-wilaya"
+                    dir="ltr"
                     value={activeWilaya.code}
                     onChange={(e) => handleWilayaChange(e.target.value)}
-                    className="w-full px-2.5 py-2.5 text-sm border outline-none cursor-pointer"
+                    className="w-full px-2.5 py-2.5 text-sm border outline-none cursor-pointer text-start"
                     style={{
                       backgroundColor: palette.bg,
                       borderColor: palette.border,
@@ -382,13 +399,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
                 <div className="space-y-1.5">
                   <label htmlFor="checkout-commune" className="block text-xs font-medium">
-                    Commune / Baladiya
+                    {t.commune}
                   </label>
                   <select
                     id="checkout-commune"
+                    dir="ltr"
                     value={commune}
                     onChange={(e) => setCommune(e.target.value)}
-                    className="w-full px-2.5 py-2.5 text-sm border outline-none cursor-pointer"
+                    className="w-full px-2.5 py-2.5 text-sm border outline-none cursor-pointer text-start"
                     style={{
                       backgroundColor: palette.bg,
                       borderColor: palette.border,
@@ -407,13 +425,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
               {/* Delivery Type Toggle */}
               <div className="space-y-2 pt-0.5">
-                <span className="block text-xs font-medium">Delivery Type</span>
+                <span className="block text-xs font-medium">{t.deliveryType}</span>
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
                     aria-pressed={deliveryType === 'home'}
                     onClick={() => setDeliveryType('home')}
-                    className="p-3 border text-left transition-colors cursor-pointer space-y-1"
+                    className="p-3 border text-start transition-colors cursor-pointer space-y-1"
                     style={{
                       borderColor:
                         deliveryType === 'home' ? config.accentColor : palette.border,
@@ -424,17 +442,25 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   >
                     <div className="flex items-center justify-between gap-1.5">
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
-                        <Home className="w-3.5 h-3.5" />
-                        <span>Home Delivery</span>
+                        <Home className="w-3.5 h-3.5 shrink-0" />
+                        <span>{t.homeDelivery}</span>
                       </span>
                       {deliveryType === 'home' && (
-                        <Check className="w-3.5 h-3.5 shrink-0" style={{ color: readableAccent }} />
+                        <Check
+                          className="w-3.5 h-3.5 shrink-0"
+                          style={{ color: readableAccent }}
+                        />
                       )}
                     </div>
-                    <p className="text-[11px] font-mono" style={{ color: palette.muted }}>
-                      {totals.subtotal >= FREE_SHIPPING_THRESHOLD
-                        ? 'Free'
-                        : formatCurrency(activeWilaya.homeFee)}
+                    <p
+                      className="text-[11px] font-mono"
+                      style={{ color: palette.muted }}
+                    >
+                      {totals.subtotal >= FREE_SHIPPING_THRESHOLD ? (
+                        t.free
+                      ) : (
+                        <span dir="ltr">{formatCurrency(activeWilaya.homeFee, language)}</span>
+                      )}
                     </p>
                   </button>
 
@@ -442,7 +468,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     type="button"
                     aria-pressed={deliveryType === 'stop_desk'}
                     onClick={() => setDeliveryType('stop_desk')}
-                    className="p-3 border text-left transition-colors cursor-pointer space-y-1"
+                    className="p-3 border text-start transition-colors cursor-pointer space-y-1"
                     style={{
                       borderColor:
                         deliveryType === 'stop_desk'
@@ -455,17 +481,30 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   >
                     <div className="flex items-center justify-between gap-1.5">
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
-                        <Building2 className="w-3.5 h-3.5" />
-                        <span>Stop Desk</span>
+                        <Building2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>{t.stopDesk}</span>
                       </span>
                       {deliveryType === 'stop_desk' && (
-                        <Check className="w-3.5 h-3.5 shrink-0" style={{ color: readableAccent }} />
+                        <Check
+                          className="w-3.5 h-3.5 shrink-0"
+                          style={{ color: readableAccent }}
+                        />
                       )}
                     </div>
-                    <p className="text-[11px] font-mono" style={{ color: palette.muted }}>
-                      {totals.subtotal >= FREE_SHIPPING_THRESHOLD
-                        ? 'Free'
-                        : `${formatCurrency(activeWilaya.stopDeskFee)} · Save`}
+                    <p
+                      className="text-[11px] font-mono"
+                      style={{ color: palette.muted }}
+                    >
+                      {totals.subtotal >= FREE_SHIPPING_THRESHOLD ? (
+                        t.free
+                      ) : (
+                        <>
+                          <span dir="ltr">
+                            {formatCurrency(activeWilaya.stopDeskFee, language)}
+                          </span>{' '}
+                          · {t.saveTag}
+                        </>
+                      )}
                     </p>
                   </button>
                 </div>
@@ -475,7 +514,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               {deliveryType === 'home' ? (
                 <div className="space-y-1.5">
                   <label htmlFor="checkout-address" className="block text-xs font-medium">
-                    Street Address / Neighborhood
+                    {t.streetAddress}
                   </label>
                   <input
                     id="checkout-address"
@@ -483,7 +522,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     required
                     value={streetAddress}
                     onChange={(e) => setStreetAddress(e.target.value)}
-                    placeholder="Cité 1200 Logements, Bâtiment B..."
+                    placeholder={t.streetAddressPlaceholder}
                     className="w-full px-3 py-2.5 text-sm border outline-none"
                     style={{
                       backgroundColor: palette.bg,
@@ -496,7 +535,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               ) : (
                 <div className="space-y-1.5">
                   <label htmlFor="checkout-stop-desk" className="block text-xs font-medium">
-                    Express Stop Desk Office ({activeWilaya.name})
+                    {t.stopDeskOffice(activeWilaya.name)}
                   </label>
                   <select
                     id="checkout-stop-desk"
@@ -519,9 +558,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 </div>
               )}
 
-              {/* Simplified Payment Method: Cash on Delivery only */}
+              {/* Payment Method: Cash on Delivery only */}
               <div className="space-y-1.5 pt-0.5">
-                <span className="block text-xs font-medium">Payment Method</span>
+                <span className="block text-xs font-medium">{t.paymentMethod}</span>
                 <div
                   className="p-3.5 border flex items-center justify-between gap-3"
                   style={{
@@ -536,9 +575,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       style={{ color: readableAccent }}
                     />
                     <div className="space-y-0.5">
-                      <p className="text-xs font-semibold">Cash on Delivery</p>
+                      <p className="text-xs font-semibold">{t.cashOnDelivery}</p>
                       <p className="text-[11px]" style={{ color: palette.muted }}>
-                        Pay cash when you receive your package
+                        {t.codNote}
                       </p>
                     </div>
                   </div>
@@ -553,10 +592,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           ) : cart.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center py-12 space-y-3">
               <ShoppingBag className="w-8 h-8 opacity-40" />
-              <p className="text-sm font-medium">Your shopping bag is empty.</p>
+              <p className="text-sm font-medium">{t.emptyBagTitle}</p>
               <p className="text-xs max-w-xs" style={{ color: palette.muted }}>
-                Explore our heavyweight 280 GSM T-shirts and add your preferred fit and
-                color.
+                {t.emptyBagSubtitle}
               </p>
             </div>
           ) : (
@@ -572,8 +610,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               >
                 <p className="text-xs font-medium">
                   {totals.freeShippingRemaining > 0
-                    ? `Add ${formatCurrency(totals.freeShippingRemaining)} more for free express shipping`
-                    : 'You unlocked complimentary express shipping'}
+                    ? t.freeShippingRemaining(
+                        formatCurrency(totals.freeShippingRemaining, language),
+                      )
+                    : t.freeShippingUnlocked}
                 </p>
                 <div
                   className="w-full h-1.5 overflow-hidden"
@@ -620,13 +660,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         <div className="min-w-0">
                           <p className="text-sm font-semibold truncate">{item.title}</p>
                           <p className="text-xs" style={{ color: palette.muted }}>
-                            {item.colorName} · Size {item.size}
+                            {translateColorName(item.colorName, language)} · {t.sizePrefix}{' '}
+                            {item.size}
                           </p>
                         </div>
                         <button
                           type="button"
                           onClick={() => onRemoveItem(item.key)}
-                          aria-label={`Remove ${item.title}`}
+                          aria-label={t.removeItemAria(item.title)}
                           className="p-1 opacity-60 hover:opacity-100 cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -641,7 +682,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                           <button
                             type="button"
                             onClick={() => onUpdateQty(item.key, -1)}
-                            aria-label={`Decrease quantity for ${item.title}`}
+                            aria-label={t.decreaseItemAria(item.title)}
                             className="px-2 h-full hover:opacity-70 cursor-pointer"
                           >
                             <Minus className="w-3 h-3" />
@@ -652,15 +693,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                           <button
                             type="button"
                             onClick={() => onUpdateQty(item.key, 1)}
-                            aria-label={`Increase quantity for ${item.title}`}
+                            aria-label={t.increaseItemAria(item.title)}
                             className="px-2 h-full hover:opacity-70 cursor-pointer"
                           >
                             <Plus className="w-3 h-3" />
                           </button>
                         </div>
 
-                        <span className="text-sm font-mono font-semibold tabular-nums">
-                          {formatCurrency(item.price * item.quantity)}
+                        <span className="text-sm font-mono font-semibold tabular-nums" dir="ltr">
+                          {formatCurrency(item.price * item.quantity, language)}
                         </span>
                       </div>
                     </div>
@@ -679,30 +720,32 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           >
             <div className="space-y-1.5 text-sm">
               <div className="flex justify-between" style={{ color: palette.muted }}>
-                <span>Subtotal</span>
-                <span className="font-mono tabular-nums">
-                  {formatCurrency(totals.subtotal)}
+                <span>{t.subtotal}</span>
+                <span className="font-mono tabular-nums" dir="ltr">
+                  {formatCurrency(totals.subtotal, language)}
                 </span>
               </div>
               <div className="flex justify-between" style={{ color: palette.muted }}>
                 <span>
-                  Shipping{' '}
+                  {t.shipping}{' '}
                   {step === 'checkout' &&
-                    `(${activeWilaya.name} · ${deliveryType === 'stop_desk' ? 'Stop Desk' : 'Home'})`}
+                    `(${activeWilaya.name} · ${
+                      deliveryType === 'stop_desk' ? t.stopDeskShort : t.homeShort
+                    })`}
                 </span>
-                <span className="font-mono tabular-nums">
+                <span className="font-mono tabular-nums" dir="ltr">
                   {totals.shippingCost === 0
-                    ? 'Free'
-                    : formatCurrency(totals.shippingCost)}
+                    ? t.free
+                    : formatCurrency(totals.shippingCost, language)}
                 </span>
               </div>
               <div
                 className="flex justify-between pt-2 border-t font-semibold"
                 style={{ borderColor: palette.border }}
               >
-                <span>Total</span>
-                <span className="font-mono tabular-nums">
-                  {formatCurrency(totals.total)}
+                <span>{t.total}</span>
+                <span className="font-mono tabular-nums" dir="ltr">
+                  {formatCurrency(totals.total, language)}
                 </span>
               </div>
             </div>
@@ -714,7 +757,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 className="w-full py-3 text-sm font-semibold text-white cursor-pointer hover:opacity-90 transition-opacity"
                 style={{ backgroundColor: config.accentColor, borderRadius: radius }}
               >
-                Proceed to Checkout
+                {t.proceedToCheckout}
               </button>
             ) : (
               <div className="flex gap-2.5">
@@ -724,7 +767,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   className="px-4 py-3 text-sm font-medium border cursor-pointer"
                   style={{ borderColor: palette.border, borderRadius: radius }}
                 >
-                  Back
+                  {t.back}
                 </button>
                 <button
                   type="submit"
@@ -734,8 +777,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   style={{ backgroundColor: config.accentColor, borderRadius: radius }}
                 >
                   {submitting
-                    ? 'Confirming Order...'
-                    : `Confirm Order · ${formatCurrency(totals.total)}`}
+                    ? t.confirmingOrder
+                    : t.confirmOrder(formatCurrency(totals.total, language))}
                 </button>
               </div>
             )}

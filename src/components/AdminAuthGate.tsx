@@ -1,11 +1,13 @@
 import React from 'react';
 import { ArrowLeft, Lock, LogIn, LogOut } from 'lucide-react';
-import { StoreConfig } from '../types/store';
+import { DEFAULT_LANGUAGE, getUiStrings } from '../i18n/translations';
+import { AppLanguage, StoreConfig } from '../types/store';
 import { getHeadingFontFamily, getRadiusValue, ThemePalette } from '../utils/themeTokens';
 
 interface AdminAuthGateProps {
   config: StoreConfig;
   palette: ThemePalette;
+  language?: AppLanguage;
   authReady: boolean;
   currentUser: { email: string | null; emailVerified: boolean } | null;
   onSignInGoogle: () => Promise<void>;
@@ -16,6 +18,7 @@ interface AdminAuthGateProps {
 export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
   config,
   palette,
+  language = DEFAULT_LANGUAGE,
   authReady,
   currentUser,
   onSignInGoogle,
@@ -24,6 +27,7 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
 }) => {
   const radius = getRadiusValue(config.borderRadius);
   const headingFont = getHeadingFontFamily(config.headingFont);
+  const t = getUiStrings(language);
 
   return (
     <div
@@ -53,14 +57,14 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
             className="text-2xl font-bold tracking-tight"
             style={{ fontFamily: headingFont }}
           >
-            Admin Studio Access
+            {t.adminAccessTitle}
           </h1>
           <p className="text-sm leading-relaxed" style={{ color: palette.muted }}>
             {!authReady
-              ? 'Checking administrator session...'
+              ? t.checkingAdminSession
               : currentUser
-                ? `Signed in as ${currentUser.email || 'unknown account'}. Only the store administrator account can access the storefront editor and order manager.`
-                : `Sign in with your administrator Google account to edit ${config.brandName} images, page structure, products, and orders.`}
+                ? t.signedInNonAdmin(currentUser.email || '—')
+                : t.signInAdminPrompt(config.brandName)}
           </p>
         </div>
 
@@ -77,7 +81,7 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
                 }}
               >
                 <LogIn className="w-4 h-4" />
-                <span>Sign in with Google</span>
+                <span>{t.signInWithGoogle}</span>
               </button>
             ) : (
               <button
@@ -90,7 +94,7 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
                 }}
               >
                 <LogOut className="w-4 h-4" />
-                <span>Sign out and switch account</span>
+                <span>{t.signOutSwitch}</span>
               </button>
             )}
 
@@ -104,8 +108,8 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
                 borderRadius: radius,
               }}
             >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Back to Storefront</span>
+              <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+              <span>{t.backToStorefront}</span>
             </button>
           </div>
         )}

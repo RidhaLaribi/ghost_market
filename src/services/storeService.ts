@@ -2,9 +2,11 @@ import {
   collection,
   deleteDoc,
   doc,
+  DocumentData,
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
@@ -21,8 +23,10 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
+import { DEFAULT_LANGUAGE } from '../i18n/translations';
 import {
   AdminAccessEntry,
+  AppLanguage,
   Order,
   OrderStatus,
   OrderStatusRecord,
@@ -40,6 +44,25 @@ const LS_PRODUCTS_KEY = 'ghosts_style_products_v2';
 const LS_ORDERS_KEY = 'ghosts_style_orders_v2';
 const LS_CART_KEY = 'koto_store_cart_v1';
 const LS_THEME_KEY = 'ghosts_style_theme_v1';
+const LS_LANGUAGE_KEY = 'ghosts_style_lang_v1';
+
+export function loadLanguagePreference(): AppLanguage {
+  try {
+    const val = localStorage.getItem(LS_LANGUAGE_KEY);
+    if (val === 'dz' || val === 'en' || val === 'ar') return val;
+    return DEFAULT_LANGUAGE;
+  } catch {
+    return DEFAULT_LANGUAGE;
+  }
+}
+
+export function saveLanguagePreference(lang: AppLanguage): void {
+  try {
+    localStorage.setItem(LS_LANGUAGE_KEY, lang);
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export function loadThemeOverride(): 'dark' | 'light' | null {
   try {
@@ -237,6 +260,54 @@ export async function removeAdminEntryFromCloud(entry: AdminAccessEntry): Promis
   }
 }
 
+function mapCloudConfig(data: DocumentData): StoreConfig {
+  return {
+    brandName: String(data.brandName || DEFAULT_STORE_CONFIG.brandName),
+    promoEnabled: Boolean(data.promoEnabled),
+    promoText: String(data.promoText ?? DEFAULT_STORE_CONFIG.promoText),
+    accentColor: String(data.accentColor || DEFAULT_STORE_CONFIG.accentColor),
+    surfaceMode: data.surfaceMode || DEFAULT_STORE_CONFIG.surfaceMode,
+    headingFont: data.headingFont || DEFAULT_STORE_CONFIG.headingFont,
+    borderRadius: data.borderRadius || DEFAULT_STORE_CONFIG.borderRadius,
+    gridColumns:
+      data.gridColumns === 2 || data.gridColumns === 3 || data.gridColumns === 4
+        ? data.gridColumns
+        : 3,
+    cardAspect: data.cardAspect || DEFAULT_STORE_CONFIG.cardAspect,
+    footerNote: String(data.footerNote ?? DEFAULT_STORE_CONFIG.footerNote),
+    sections: Array.isArray(data.sections)
+      ? data.sections
+      : DEFAULT_STORE_CONFIG.sections,
+    ...(data.translations && typeof data.translations === 'object'
+      ? { translations: data.translations }
+      : {}),
+  };
+}
+
+function mapCloudProduct(id: string, data: DocumentData): Product {
+  return {
+    id,
+    title: String(data.title || ''),
+    category: String(data.category || 'Heavyweight'),
+    price: Number(data.price || 0),
+    compareAtPrice: Number(data.compareAtPrice || 0),
+    fabricWeight: String(data.fabricWeight || '280 GSM'),
+    fit: String(data.fit || 'Relaxed'),
+    description: String(data.description || ''),
+    badge: String(data.badge || ''),
+    imageUrl: String(data.imageUrl || ''),
+    secondaryImageUrl: String(data.secondaryImageUrl || ''),
+    colors: Array.isArray(data.colors) ? data.colors : [],
+    sizes: Array.isArray(data.sizes) ? data.sizes : ['M', 'L'],
+    stock: Number(data.stock || 0),
+    featured: Boolean(data.featured),
+    sortOrder: Number(data.sortOrder || 0),
+    ...(data.translations && typeof data.translations === 'object'
+      ? { translations: data.translations }
+      : {}),
+  };
+}
+
 export async function fetchStorefrontFromCloud(): Promise<{
   config: StoreConfig | null;
   products: Product[] | null;
@@ -248,20 +319,7 @@ export async function fetchStorefrontFromCloud(): Promise<{
     const configRef = doc(db, 'storeConfig', 'main');
     const configSnap = await getDoc(configRef);
     if (configSnap.exists()) {
-      const data = configSnap.data();
-      cloudConfig = {
-        brandName: String(data.brandName || DEFAULT_STORE_CONFIG.brandName),
-        promoEnabled: Boolean(data.promoEnabled),
-        promoText: String(data.promoText ?? DEFAULT_STORE_CONFIG.promoText),
-        accentColor: String(data.accentColor || DEFAULT_STORE_CONFIG.accentColor),
-        surfaceMode: data.surfaceMode || DEFAULT_STORE_CONFIG.surfaceMode,
-        headingFont: data.headingFont || DEFAULT_STORE_CONFIG.headingFont,
-        borderRadius: data.borderRadius || DEFAULT_STORE_CONFIG.borderRadius,
-        gridColumns: (data.gridColumns === 2 || data.gridColumns === 3 || data.gridColumns === 4) ? data.gridColumns : 3,
-        cardAspect: data.cardAspect || DEFAULT_STORE_CONFIG.cardAspect,
-        footerNote: String(data.footerNote ?? DEFAULT_STORE_CONFIG.footerNote),
-        sections: Array.isArray(data.sections) ? data.sections : DEFAULT_STORE_CONFIG.sections,
-      };
+      cloudConfig = mapCloudConfig(configSnap.data());
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, 'storeConfig/main');
@@ -271,33 +329,52 @@ export async function fetchStorefrontFromCloud(): Promise<{
     const q = query(collection(db, 'products'), orderBy('sortOrder', 'asc'), limit(50));
     const snap = await getDocs(q);
     if (!snap.empty) {
-      cloudProducts = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          title: String(data.title || ''),
-          category: String(data.category || 'Heavyweight'),
-          price: Number(data.price || 0),
-          compareAtPrice: Number(data.compareAtPrice || 0),
-          fabricWeight: String(data.fabricWeight || '280 GSM'),
-          fit: String(data.fit || 'Relaxed'),
-          description: String(data.description || ''),
-          badge: String(data.badge || ''),
-          imageUrl: String(data.imageUrl || ''),
-          secondaryImageUrl: String(data.secondaryImageUrl || ''),
-          colors: Array.isArray(data.colors) ? data.colors : [],
-          sizes: Array.isArray(data.sizes) ? data.sizes : ['M', 'L'],
-          stock: Number(data.stock || 0),
-          featured: Boolean(data.featured),
-          sortOrder: Number(data.sortOrder || 0),
-        };
-      });
+      cloudProducts = snap.docs.map((d) => mapCloudProduct(d.id, d.data()));
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'products');
   }
 
   return { config: cloudConfig, products: cloudProducts };
+}
+
+export function subscribeStorefrontFromCloud(
+  onConfig: (config: StoreConfig) => void,
+  onProducts: (products: Product[]) => void,
+): () => void {
+  const unsubConfig = onSnapshot(
+    doc(db, 'storeConfig', 'main'),
+    (snap) => {
+      if (snap.exists()) {
+        onConfig(mapCloudConfig(snap.data()));
+      }
+    },
+    () => {
+      // Gracefully keep local/default storefront state if offline or unavailable
+    },
+  );
+
+  const productsQuery = query(
+    collection(db, 'products'),
+    orderBy('sortOrder', 'asc'),
+    limit(50),
+  );
+  const unsubProducts = onSnapshot(
+    productsQuery,
+    (snap) => {
+      if (!snap.empty) {
+        onProducts(snap.docs.map((d) => mapCloudProduct(d.id, d.data())));
+      }
+    },
+    () => {
+      // Gracefully keep local/default storefront state if offline or unavailable
+    },
+  );
+
+  return () => {
+    unsubConfig();
+    unsubProducts();
+  };
 }
 
 export async function publishStoreConfigToCloud(config: StoreConfig): Promise<void> {
@@ -322,22 +399,34 @@ export async function publishProductsToCloud(
 ): Promise<void> {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('Sign in as Admin to publish products.');
-  const batch = writeBatch(db);
-  for (const p of products.slice(0, 50)) {
-    const clean = sanitizeProductForSave(p);
-    const { id: _ignored, ...fields } = clean;
-    batch.set(doc(db, 'products', clean.id), {
-      ...fields,
-      updatedAt: serverTimestamp(),
-    });
-  }
-  for (const delId of deletedIds) {
-    if (/^[a-zA-Z0-9_-]+$/.test(delId)) {
-      batch.delete(doc(db, 'products', delId));
-    }
-  }
+
+  const boundedProducts = products.slice(0, 50);
+  const validDeletes = deletedIds.filter((delId) => /^[a-zA-Z0-9_-]+$/.test(delId));
+
   try {
-    await batch.commit();
+    // Commit in chunks of 5 documents so multiple uploaded photos never hit batch limits
+    const CHUNK_SIZE = 5;
+    for (let i = 0; i < boundedProducts.length; i += CHUNK_SIZE) {
+      const chunk = boundedProducts.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const p of chunk) {
+        const clean = sanitizeProductForSave(p);
+        const { id: _ignored, ...fields } = clean;
+        batch.set(doc(db, 'products', clean.id), {
+          ...fields,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+
+    if (validDeletes.length > 0) {
+      const delBatch = writeBatch(db);
+      for (const delId of validDeletes) {
+        delBatch.delete(doc(db, 'products', delId));
+      }
+      await delBatch.commit();
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'products');
   }

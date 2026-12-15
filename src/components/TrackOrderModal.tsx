@@ -1,7 +1,18 @@
 import React, { useState } from 'react';
 import { PackageCheck, Search, X } from 'lucide-react';
-import { Order, OrderStatus, OrderStatusRecord, StoreConfig } from '../types/store';
+import {
+  DEFAULT_LANGUAGE,
+  getUiStrings,
+  translateOrderStatus,
+} from '../i18n/translations';
 import { lookupOrderStatus } from '../services/storeService';
+import {
+  AppLanguage,
+  Order,
+  OrderStatus,
+  OrderStatusRecord,
+  StoreConfig,
+} from '../types/store';
 import { formatCurrency } from '../utils/storeLogic';
 import { getHeadingFontFamily, getRadiusValue, ThemePalette } from '../utils/themeTokens';
 
@@ -11,6 +22,7 @@ interface TrackOrderModalProps {
   recentOrders: Order[];
   config: StoreConfig;
   palette: ThemePalette;
+  language?: AppLanguage;
   onClose: () => void;
 }
 
@@ -22,6 +34,7 @@ export const TrackOrderModal: React.FC<TrackOrderModalProps> = ({
   recentOrders,
   config,
   palette,
+  language = DEFAULT_LANGUAGE,
   onClose,
 }) => {
   const [codeInput, setCodeInput] = useState(initialOrderCode);
@@ -38,6 +51,7 @@ export const TrackOrderModal: React.FC<TrackOrderModalProps> = ({
 
   if (!open) return null;
 
+  const t = getUiStrings(language);
   const radius = getRadiusValue(config.borderRadius);
   const headingFont = getHeadingFontFamily(config.headingFont);
 
@@ -67,7 +81,7 @@ export const TrackOrderModal: React.FC<TrackOrderModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
-      aria-label="Track Order"
+      aria-label={t.trackOrderDialogAria}
       onClick={onClose}
     >
       <div
@@ -84,13 +98,13 @@ export const TrackOrderModal: React.FC<TrackOrderModalProps> = ({
           <div className="flex items-center gap-2.5">
             <PackageCheck className="w-5 h-5" style={{ color: config.accentColor }} />
             <h2 className="text-xl font-bold" style={{ fontFamily: headingFont }}>
-              Track Your Order
+              {t.trackOrderTitle}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close order tracker"
+            aria-label={t.closeTrackerAria}
             className="p-1.5 hover:opacity-70 cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -100,16 +114,16 @@ export const TrackOrderModal: React.FC<TrackOrderModalProps> = ({
         <form onSubmit={handleSubmit} className="flex gap-2">
           <div className="relative flex-1">
             <Search
-              className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none"
               style={{ color: palette.muted }}
             />
             <input
               type="text"
               value={codeInput}
               onChange={(e) => setCodeInput(e.target.value)}
-              placeholder="Enter Order Code (e.g. KT-48210)"
-              aria-label="Order Code"
-              className="w-full pl-9 pr-3 py-2.5 text-sm border outline-none font-mono uppercase"
+              placeholder={t.orderCodePlaceholder}
+              aria-label={t.orderCodeAria}
+              className="w-full ps-9 pe-3 py-2.5 text-sm border outline-none font-mono uppercase"
               style={{
                 backgroundColor: palette.bg,
                 borderColor: palette.border,
@@ -123,14 +137,14 @@ export const TrackOrderModal: React.FC<TrackOrderModalProps> = ({
             className="px-4 py-2.5 text-sm font-semibold text-white cursor-pointer"
             style={{ backgroundColor: config.accentColor, borderRadius: radius }}
           >
-            {loading ? 'Checking...' : 'Track'}
+            {loading ? t.checkingBtn : t.trackBtn}
           </button>
         </form>
 
         {recentOrders.length > 0 && (
           <div className="space-y-2">
             <p className="text-xs font-medium" style={{ color: palette.muted }}>
-              Recent Orders
+              {t.recentOrders}
             </p>
             <div className="flex flex-wrap gap-2">
               {recentOrders.slice(0, 4).map((o) => (
@@ -142,6 +156,7 @@ export const TrackOrderModal: React.FC<TrackOrderModalProps> = ({
                     void handleLookup(o.orderCode);
                   }}
                   className="px-3 py-1.5 text-xs font-mono border cursor-pointer hover:opacity-80"
+                  dir="ltr"
                   style={{
                     backgroundColor: palette.subtleSurface,
                     borderColor: palette.border,
@@ -168,16 +183,18 @@ export const TrackOrderModal: React.FC<TrackOrderModalProps> = ({
               <div className="flex items-center justify-between text-sm">
                 <div>
                   <span className="text-xs block" style={{ color: palette.muted }}>
-                    Order Code
+                    {t.orderCode}
                   </span>
-                  <span className="font-mono font-semibold">{result.orderCode}</span>
+                  <span className="font-mono font-semibold" dir="ltr">
+                    {result.orderCode}
+                  </span>
                 </div>
-                <div className="text-right">
+                <div className="text-end">
                   <span className="text-xs block" style={{ color: palette.muted }}>
-                    {result.itemCount} {result.itemCount === 1 ? 'item' : 'items'}
+                    {t.itemsCount(result.itemCount)}
                   </span>
-                  <span className="font-mono font-semibold tabular-nums">
-                    {formatCurrency(result.total)}
+                  <span className="font-mono font-semibold tabular-nums" dir="ltr">
+                    {formatCurrency(result.total, language)}
                   </span>
                 </div>
               </div>
@@ -198,7 +215,7 @@ export const TrackOrderModal: React.FC<TrackOrderModalProps> = ({
                         className="text-[11px] font-medium block"
                         style={{ color: done ? palette.text : palette.muted }}
                       >
-                        {stepName}
+                        {translateOrderStatus(stepName, language)}
                       </span>
                     </div>
                   );
@@ -207,7 +224,7 @@ export const TrackOrderModal: React.FC<TrackOrderModalProps> = ({
             </div>
           ) : (
             <p className="text-sm" style={{ color: palette.muted }}>
-              No order found matching that code. Check your receipt for the KT-XXXXX reference.
+              {t.noOrderFound}
             </p>
           )
         )}

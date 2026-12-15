@@ -16,6 +16,7 @@
         "cardAspect": { "type": "string", "enum": ["4:3", "3:4", "1:1"] },
         "footerNote": { "type": "string", "minLength": 0, "maxLength": 180 },
         "sections": { "type": "array", "description": "Ordered storefront sections (max 10)." },
+        "translations": { "type": "object", "description": "Optional per-language overrides keyed by dz, ar, en." },
         "updatedAt": { "type": "string", "format": "date-time" },
         "updatedBy": { "type": "string", "maxLength": 128 }
       },
@@ -41,6 +42,7 @@
         "stock": { "type": "number" },
         "featured": { "type": "boolean" },
         "sortOrder": { "type": "number" },
+        "translations": { "type": "object", "description": "Optional per-language overrides keyed by dz, ar, en." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "category", "price", "compareAtPrice", "fabricWeight", "fit", "description", "badge", "imageUrl", "secondaryImageUrl", "colors", "sizes", "stock", "featured", "sortOrder", "updatedAt"]
